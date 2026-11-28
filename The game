@@ -1,0 +1,2344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feed the Critter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* level colors (the script swaps these when you change level) */
+    --dirt: #5b4130;
+    --dirt-dark: #46301f;
+    --grass: #5fa83c;
+    --stage: #46301f;
+
+    /* shades worked out from the level colors */
+    --grass-dark: color-mix(in srgb, var(--grass) 62%, #000);
+    --panel: color-mix(in srgb, var(--dirt-dark) 85%, #000);
+    --panel-hi: color-mix(in srgb, var(--dirt) 55%, #fff);
+    --panel-lo: color-mix(in srgb, var(--dirt-dark) 35%, #000);
+    --stage-hi: color-mix(in srgb, var(--stage) 72%, #fff);
+    --stage-mid: color-mix(in srgb, var(--stage) 86%, #fff);
+    --speck: color-mix(in srgb, var(--grass) 55%, #fff);
+
+    --ink: #14100d;
+    --text: #f6ecd6;
+    --muted: #cdbb9c;
+    --gold: #f5c518;
+    --go: #5fb34a;
+    --font: "Pixelify Sans", "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--dirt); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    position: relative;
+    background-color: var(--dirt);
+    background-image: conic-gradient(rgba(0, 0, 0, 0.09) 25%, transparent 0 50%, rgba(0, 0, 0, 0.09) 0 75%, transparent 0);
+    background-size: 64px 64px;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 1rem;
+    line-height: 1.35;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 64px 1rem 3rem;
+    transition: background-color 0.4s ease;
+  }
+  /* blocky grass strip across the top */
+  body::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 40px;
+    background:
+      repeating-linear-gradient(90deg, var(--grass) 0 16px, transparent 16px 40px) 0 32px / 100% 8px no-repeat,
+      linear-gradient(var(--grass-dark), var(--grass-dark)) 0 24px / 100% 8px no-repeat,
+      linear-gradient(var(--grass), var(--grass)) 0 0 / 100% 32px no-repeat;
+  }
+
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .title {
+    margin: 0.25rem 0 1.25rem;
+    font-size: clamp(2.2rem, 7vw, 3.4rem);
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    color: #fff7dd;
+    text-shadow: 3px 3px 0 var(--grass-dark), 6px 6px 0 var(--ink);
+  }
+  h2 { margin: 0 0 0.7rem; font-size: 1.2rem; font-weight: 700; text-shadow: 2px 2px 0 var(--ink); }
+
+  /* ---------- shared pieces ---------- */
+  .panel {
+    background: var(--panel);
+    border: 4px solid var(--ink);
+    box-shadow: inset 3px 3px 0 var(--panel-hi), inset -3px -3px 0 var(--panel-lo);
+    padding: 1rem;
+  }
+  .coin-icon {
+    display: inline-block;
+    flex: none;
+    width: 18px; height: 18px;
+    background: var(--gold);
+    border: 2px solid var(--ink);
+    box-shadow: inset 3px 3px 0 #ffe27a, inset -3px -3px 0 #c99a0a;
+  }
+  .coin-icon.sm { width: 12px; height: 12px; box-shadow: inset 2px 2px 0 #ffe27a, inset -2px -2px 0 #c99a0a; }
+
+  .btn {
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: #8a8a92;
+    border: 3px solid var(--ink);
+    box-shadow: inset 3px 3px 0 #c9c9d1, inset -3px -3px 0 #55555d;
+    padding: 0.55rem 0.9rem;
+    cursor: pointer;
+    text-shadow: 2px 2px 0 #3b3b41;
+  }
+  .btn:hover:not(:disabled) { background: #9b9ba5; }
+  .btn:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 3px 3px 0 #55555d, inset -3px -3px 0 #c9c9d1; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn.go { background: var(--go); box-shadow: inset 3px 3px 0 #9be08a, inset -3px -3px 0 #2f7a24; text-shadow: 2px 2px 0 #1f5316; }
+  .btn.go:hover:not(:disabled) { background: #6cc255; }
+  .btn:focus-visible, .slot:focus-visible, .thanks:focus-visible, .name-row input:focus-visible {
+    outline: 3px solid var(--text);
+    outline-offset: 3px;
+  }
+
+  .tier-common { --tier: #9aa0a6; }
+  .tier-uncommon { --tier: #5fb34a; }
+  .tier-rare { --tier: #4aa3ff; }
+  .tier-epic { --tier: #b66cff; }
+  .tier-legendary { --tier: #f5c518; }
+
+  /* ---------- top bar ---------- */
+  .hud {
+    width: 100%;
+    max-width: 1000px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 0.9rem;
+    margin-bottom: 0.5rem;
+  }
+  .coins { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.8rem; font-size: 1.35rem; font-weight: 700; }
+  .coins.pop { animation: pop 0.25s ease; }
+  @keyframes pop { 50% { transform: scale(1.12); } }
+  .bonus { font-size: 0.9rem; color: var(--muted); }
+  .thanks {
+    margin-left: auto;
+    max-width: 15rem;
+    text-align: right;
+    font: inherit;
+    font-size: 0.9rem;
+    color: var(--text);
+    background: none;
+    border: 0;
+    padding: 0;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .thanks:hover { color: var(--gold); }
+  @media (max-width: 700px) {
+    .thanks { margin-left: 0; flex-basis: 100%; max-width: none; text-align: center; }
+  }
+
+  /* ---------- layout ---------- */
+  .game { width: 100%; max-width: 1000px; display: grid; gap: 1rem; grid-template-columns: 1fr; align-items: start; }
+  @media (min-width: 900px) { .game { grid-template-columns: 340px 1fr; } }
+  .world { display: grid; gap: 1rem; }
+
+  /* ---------- play area ---------- */
+  .name-row { display: flex; justify-content: center; margin-bottom: 0.8rem; }
+  .name-row input {
+    font: inherit;
+    font-size: 1.15rem;
+    font-weight: 600;
+    text-align: center;
+    width: 100%;
+    max-width: 15rem;
+    padding: 0.35rem 0.6rem;
+    color: var(--text);
+    background: var(--ink);
+    border: 3px solid var(--ink);
+    box-shadow: inset 0 0 0 2px var(--panel-hi);
+  }
+
+  .scene {
+    position: relative;
+    width: 264px;
+    max-width: 100%;
+    aspect-ratio: 1;
+    margin: 0 auto;
+    border: 4px solid var(--ink);
+    background:
+      linear-gradient(var(--grass) 0 8px, var(--dirt) 8px 100%) left bottom / 100% 20px no-repeat,
+      linear-gradient(var(--stage-hi) 0 30%, var(--stage-mid) 30% 62%, var(--stage) 62% 100%);
+    transition: background 0.4s ease;
+  }
+  .scene::before {   /* drifting specks: stars, snow, embers, or fireflies depending on the level */
+    content: "";
+    position: absolute;
+    left: 32px; top: 36px;
+    width: 6px; height: 6px;
+    background: var(--speck);
+    opacity: 0.65;
+    box-shadow:
+      150px 20px 0 var(--speck), 70px 78px 0 var(--speck), 196px 96px 0 var(--speck),
+      112px 14px 0 var(--speck), 28px 120px 0 var(--speck), 214px 44px 0 var(--speck);
+  }
+  #critter, #revealCanvas { position: relative; display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  #critter.bounce { animation: bounce 0.4s ease; }
+  #critter.shake { animation: shake 0.35s ease; }
+  @keyframes bounce { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-18px); } }
+  @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+
+  .hunger { display: flex; justify-content: center; gap: 2px; margin: 0.9rem 0 0.6rem; }
+  .shank { width: 22px; height: 22px; image-rendering: pixelated; }
+
+  .status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 3.4rem;
+    margin-bottom: 1rem;
+    padding: 0.5rem 0.8rem;
+    text-align: center;
+    background: var(--ink);
+    border: 3px solid var(--ink);
+    box-shadow: inset 0 0 0 2px var(--panel-lo);
+  }
+  .status p { margin: 0; }
+
+  .hotbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; }
+  .slot {
+    font: inherit;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.45rem 0.2rem;
+    background: #1d1814;
+    border: 3px solid var(--ink);
+    box-shadow: inset 3px 3px 0 #0a0806, inset -3px -3px 0 #5b5348;
+    cursor: pointer;
+  }
+  .slot:hover { background: #2a231d; transform: translateY(-2px); }
+  .slot:active { transform: translateY(1px); }
+  .slot .icon { width: 48px; height: 48px; image-rendering: pixelated; }
+  .slot-name { display: flex; align-items: center; min-height: 2.2em; font-size: 0.78rem; line-height: 1.1; text-align: center; }
+  .slot-coins { white-space: nowrap; display: flex; align-items: center; gap: 0.25rem; font-size: 0.85rem; font-weight: 700; color: var(--gold); }
+
+  /* ---------- levels ---------- */
+  .levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.5rem; }
+  .level { display: flex; align-items: center; gap: 0.7rem; width: 100%; text-align: left; padding: 0.45rem 0.7rem; }
+  .level.here { border-color: var(--gold); }
+  .swatch { flex: none; width: 30px; height: 30px; border: 3px solid var(--ink); }
+  .lv-text { flex: 1; display: flex; flex-direction: column; line-height: 1.15; }
+  .lv-name { font-size: 1.05rem; font-weight: 700; }
+  .level small { display: flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; font-weight: 400; }
+  .badge {
+    flex: none;
+    padding: 0.05rem 0.45rem;
+    font-size: 0.85rem;
+    color: var(--gold);
+    text-shadow: none;
+    background: var(--ink);
+    border: 2px solid var(--gold);
+  }
+
+  /* ---------- critter shop ---------- */
+  .shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
+  .card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.6rem;
+    text-align: center;
+    background: color-mix(in srgb, var(--panel) 78%, var(--dirt));
+    border: 3px solid var(--ink);
+    border-top: 6px solid var(--tier, var(--ink));
+    box-shadow: inset 3px 3px 0 var(--panel-hi), inset -3px -3px 0 var(--panel-lo);
+  }
+  .card.selected {
+    box-shadow: inset 3px 3px 0 var(--panel-hi), inset -3px -3px 0 var(--panel-lo), 0 0 0 3px var(--gold);
+  }
+  .card .frame {
+    width: 96px; height: 96px;
+    image-rendering: pixelated;
+    background: var(--stage);
+    border: 3px solid var(--tier, var(--ink));
+  }
+  .card.locked .frame { filter: brightness(0.3); }
+  .card .nm { font-size: 1.05rem; font-weight: 700; color: var(--tier); text-shadow: 2px 2px 0 var(--ink); }
+  .card small { font-size: 0.8rem; color: var(--muted); }
+  .card .btn { width: 100%; padding: 0.4rem 0.5rem; font-size: 0.9rem; }
+
+  .reset { margin-top: 1.5rem; font-size: 0.85rem; }
+
+  /* ---------- critter book ---------- */
+  .book {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(0, 0, 0, 0.8);
+  }
+  .book[hidden] { display: none; }
+  .book-panel { width: 100%; max-width: 46rem; max-height: 88vh; overflow-y: auto; padding: 1rem 1.25rem 1.25rem; }
+  .book-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .book-head h2 { margin: 0; }
+  .book h3 { margin: 1.25rem 0 0.5rem; font-size: 1.05rem; text-shadow: 2px 2px 0 var(--ink); }
+  .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 0.7rem; }
+  .book-card { text-align: center; font-size: 0.9rem; }
+  .book-card canvas {
+    display: block;
+    width: 96px; height: 96px;
+    margin: 0 auto 0.3rem;
+    image-rendering: pixelated;
+    background: #5a4636;
+    border: 3px solid var(--tier, var(--ink));
+  }
+  .book-card.missing { color: #b8a68a; }
+
+  /* ---------- world map ---------- */
+  .mappanel { max-width: 780px; }
+  .map-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.5rem 0; }
+  #mapRegion { font-weight: 700; }
+  #mapCanvas {
+    display: block;
+    width: 100%;
+    max-width: 720px;
+    aspect-ratio: 3 / 2;
+    margin: 0.5rem auto;
+    image-rendering: pixelated;
+    border: 4px solid var(--ink);
+    background: #000;
+  }
+  #mapCanvas:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  #mapMsg { min-height: 1.4em; margin: 0.25rem 0; text-align: center; }
+  .dpad {
+    display: none;
+    grid-template-columns: repeat(3, 56px);
+    grid-template-rows: repeat(2, 56px);
+    gap: 6px;
+    justify-content: center;
+    margin-top: 0.5rem;
+    touch-action: none;
+  }
+  .dpad .btn { padding: 0; font-size: 1.3rem; touch-action: none; }
+  .dpad .up { grid-column: 2; grid-row: 1; }
+  .dpad .left { grid-column: 1; grid-row: 2; }
+  .dpad .down { grid-column: 2; grid-row: 2; }
+  .dpad .right { grid-column: 3; grid-row: 2; }
+  @media (hover: none), (max-width: 700px) { .dpad { display: grid; } }
+
+  /* ---------- admin panel ---------- */
+  .admin { z-index: 60; }
+  .field {
+    flex: 1;
+    min-width: 0;
+    max-width: 18rem;
+    font: inherit;
+    padding: 0.4rem 0.6rem;
+    color: var(--text);
+    background: var(--ink);
+    border: 3px solid var(--ink);
+    box-shadow: inset 0 0 0 2px var(--panel-hi);
+  }
+  .field:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  textarea.field { display: block; width: 100%; max-width: none; font-size: 0.8rem; word-break: break-all; resize: vertical; }
+  textarea.field[hidden] { display: none; }
+  .admin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+  .admin-note { margin: 0.4rem 0; font-size: 0.85rem; color: var(--muted); }
+  #adminLock { display: grid; gap: 0.6rem; max-width: 20rem; margin-top: 0.5rem; }
+  #adminLock[hidden] { display: none; }
+  #adminMsg { min-height: 1.4em; margin: 0; }
+
+  /* ---------- welcome animation ---------- */
+  .welcome {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 16vh;
+    overflow: hidden;
+    text-align: center;
+    cursor: pointer;
+    background: linear-gradient(#3e8fd0 0 35%, #5aa8e0 35% 62%, #8cc8f0 62% 100%);
+    transition: opacity 0.4s ease;
+  }
+  .welcome[hidden] { display: none; }
+  .welcome.leaving { opacity: 0; pointer-events: none; }
+  .welcome-ground {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 24vh;
+    background:
+      conic-gradient(rgba(0, 0, 0, 0.09) 25%, transparent 0 50%, rgba(0, 0, 0, 0.09) 0 75%, transparent 0) 0 0 / 64px 64px,
+      linear-gradient(#5fa83c 0 16px, #3f7a28 16px 24px, #5b4130 24px 100%);
+  }
+  .welcome-cloud {
+    position: absolute;
+    left: -140px;
+    width: 64px; height: 16px;
+    background: #fff;
+    box-shadow: 16px -16px 0 #fff, 32px -16px 0 #fff, -16px 0 0 #e8f4ff, 64px 0 0 #e8f4ff;
+    animation: drift 40s linear infinite;
+  }
+  .welcome-text { position: relative; z-index: 1; padding: 0 1rem; }
+  .welcome-small {
+    margin: 0 0 0.5rem;
+    font-size: clamp(1.2rem, 4vw, 2rem);
+    font-weight: 600;
+    color: #fff;
+    text-shadow: 3px 3px 0 var(--ink);
+    animation: rise 0.6s ease 0.3s both;
+  }
+  .welcome-title {
+    margin: 0;
+    font-size: clamp(2.4rem, 9vw, 5rem);
+    font-weight: 700;
+    line-height: 1.05;
+    color: #fff7dd;
+    text-shadow: 3px 3px 0 #2f7a28, 6px 6px 0 var(--ink);
+  }
+  .welcome-letter {
+    display: inline-block;
+    animation: drop 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+    animation-delay: var(--d);
+  }
+  .welcome-letter.gap { width: 0.35em; }
+  .welcome-skip {
+    position: absolute;
+    left: 0; right: 0; bottom: 6vh;
+    z-index: 1;
+    margin: 0;
+    font-size: 1.05rem;
+    color: #fff7dd;
+    text-shadow: 2px 2px 0 var(--ink);
+    opacity: 0;
+    animation: prompt 1.2s steps(1) 2.6s infinite;
+  }
+  .welcome-parade { position: absolute; inset: 0; }
+  .welcome-walker {
+    position: absolute;
+    left: 0;
+    bottom: calc(24vh - 18px);
+    animation: walk 5s linear both;
+  }
+  .welcome-critter {
+    display: block;
+    width: 96px; height: 96px;
+    image-rendering: pixelated;
+    animation: hop 0.5s steps(2, end) infinite;
+  }
+  @keyframes drop { from { transform: translateY(-60vh); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  @keyframes rise { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  @keyframes walk { from { transform: translateX(-140px); } to { transform: translateX(calc(100vw + 140px)); } }
+  @keyframes hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+  @keyframes drift { from { transform: translateX(0); } to { transform: translateX(calc(100vw + 280px)); } }
+  @keyframes prompt { 0% { opacity: 1; } 60% { opacity: 0.35; } }
+
+  /* ---------- unlock animation ---------- */
+  .reveal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.82);
+  }
+  .reveal[hidden] { display: none; }
+  .reveal-box { width: 20rem; max-width: 100%; padding: 1rem; text-align: center; }
+  .reveal-scene { width: 264px; }
+  #revealCanvas.mystery { filter: brightness(0); animation: wiggle 0.5s ease-in-out infinite; }
+  #revealCanvas.flash { animation: flash 0.7s ease; }
+  #revealText {
+    margin: 1rem 0;
+    padding: 0.6rem 0.8rem;
+    min-height: 3.4rem;
+    background: var(--ink);
+    border: 3px solid var(--ink);
+    box-shadow: inset 0 0 0 2px var(--panel-lo);
+  }
+  @keyframes wiggle { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+  @keyframes flash { 0% { filter: brightness(8); transform: scale(1.15); } 100% { filter: brightness(1); transform: scale(1); } }
+  .confetti-bit { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; animation: burst 1.5s ease-out forwards; }
+  @keyframes burst { to { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    #critter.bounce, #critter.shake, .coins.pop { animation: none; }
+    body, .scene { transition: none; }
+    .slot:hover { transform: none; }
+    #revealCanvas.mystery, #revealCanvas.flash, .confetti-bit { animation: none; }
+    .welcome, .welcome.leaving { transition: none; }
+    .welcome-cloud, .welcome-small, .welcome-letter, .welcome-critter { animation: none; }
+    .welcome-skip { animation: none; opacity: 1; }
+    .welcome-parade { position: static; display: flex; justify-content: center; gap: 0.5rem; margin-top: 2rem; }
+    .welcome-walker { position: static; animation: none; }
+  }
+</style>
+</head>
+<body>
+  <header class="hud">
+    <div class="coins panel" id="coins" role="status" aria-label="Coins">
+      <span class="coin-icon"></span>
+      <span id="coinCount">0</span>
+    </div>
+    <div class="bonus" id="bonus" hidden></div>
+    <button class="btn" id="bookBtn" type="button">Critter Book</button>
+    <button class="btn" id="mapBtn" type="button">World Map</button>
+    <button class="thanks" id="thanks" type="button">Thanks Avery for being the first player!</button>
+  </header>
+
+  <h1 class="title" id="title">Feed the Critter</h1>
+
+  <main class="game">
+    <section class="play panel" aria-label="Your critter">
+      <div class="name-row">
+        <label class="sr" for="name">Critter name</label>
+        <input id="name" type="text" maxlength="12" placeholder="Name your critter">
+      </div>
+
+      <div class="scene">
+        <canvas id="critter" width="128" height="128" role="img" aria-label="Your pixel critter"></canvas>
+      </div>
+
+      <div class="hunger" id="hunger" role="img" aria-label="Hunger bar"></div>
+      <div class="status"><p id="status" aria-live="polite"></p></div>
+
+      <div class="hotbar" id="foods"></div>
+    </section>
+
+    <div class="world">
+      <section class="panel">
+        <h2>Levels</h2>
+        <div class="levels" id="levels"></div>
+      </section>
+
+      <section class="panel">
+        <h2 id="shopTitle">Critters</h2>
+        <div class="shop" id="shop"></div>
+      </section>
+    </div>
+  </main>
+
+  <button class="btn reset" id="reset" type="button">Reset progress</button>
+
+<div class="welcome" id="welcome" role="dialog" aria-modal="true" aria-label="Welcome to Feed the Critter">
+  <div class="welcome-cloud" style="top: 12vh; animation-delay: -6s"></div>
+  <div class="welcome-cloud" style="top: 30vh; animation-delay: -24s; animation-duration: 55s"></div>
+  <div class="welcome-cloud" style="top: 6vh; animation-delay: -34s; animation-duration: 48s"></div>
+  <div class="welcome-ground"></div>
+  <div class="welcome-parade" id="parade" aria-hidden="true"></div>
+  <div class="welcome-text">
+    <p class="welcome-small">Welcome to</p>
+    <p class="welcome-title" id="welcomeTitle" aria-label="Feed the Critter"></p>
+  </div>
+  <p class="welcome-skip">Tap or press any key to start</p>
+</div>
+
+<div class="book" id="book" role="dialog" aria-modal="true" aria-labelledby="bookTitle" hidden>
+  <div class="book-panel panel">
+    <div class="book-head">
+      <h2 id="bookTitle">Critter Book</h2>
+      <button class="btn" id="bookClose" type="button">Close</button>
+    </div>
+    <p id="bookCount"></p>
+    <div id="bookBody"></div>
+  </div>
+</div>
+
+<div class="book" id="map" role="dialog" aria-modal="true" aria-labelledby="mapTitle" hidden>
+  <div class="book-panel mappanel panel">
+    <div class="book-head">
+      <h2 id="mapTitle">World Map</h2>
+      <button class="btn" id="mapClose" type="button">Close</button>
+    </div>
+    <div class="map-info">
+      <span id="mapRegion"></span>
+      <button class="btn go" id="mapGo" type="button">Visit this level</button>
+    </div>
+    <canvas id="mapCanvas" width="480" height="320" tabindex="0" role="img"
+      aria-label="World map. Walk with the arrow keys or W, A, S, D."></canvas>
+    <p id="mapMsg" aria-live="polite"></p>
+    <div class="dpad" id="dpad">
+      <button class="btn up" type="button" data-dx="0" data-dy="-1" aria-label="Walk up">&#9650;</button>
+      <button class="btn left" type="button" data-dx="-1" data-dy="0" aria-label="Walk left">&#9664;</button>
+      <button class="btn down" type="button" data-dx="0" data-dy="1" aria-label="Walk down">&#9660;</button>
+      <button class="btn right" type="button" data-dx="1" data-dy="0" aria-label="Walk right">&#9654;</button>
+    </div>
+    <p class="admin-note">Walk with the arrow keys or W, A, S, D. Press E to visit the level you are standing in. Chests fill up again after 10 minutes. Levels you haven't unlocked are hidden in fog.</p>
+  </div>
+</div>
+
+<div class="book admin" id="admin" role="dialog" aria-modal="true" aria-labelledby="adminTitle" hidden>
+  <div class="book-panel panel">
+    <div class="book-head">
+      <h2 id="adminTitle">Admin</h2>
+      <button class="btn" id="adminClose" type="button">Close</button>
+    </div>
+
+    <form id="adminLock" autocomplete="off">
+      <label for="adminPass">Passcode</label>
+      <input class="field" id="adminPass" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <button class="btn go" type="submit">Unlock</button>
+      <p id="adminMsg" aria-live="polite"></p>
+    </form>
+
+    <div id="adminPanel" hidden>
+      <p id="adminStats"></p>
+
+      <h3>Coins</h3>
+      <div class="admin-row">
+        <label class="sr" for="adminCoins">Coins to add</label>
+        <input class="field" id="adminCoins" type="number" min="1" step="1" value="1000">
+        <button class="btn go" id="adminAddCoins" type="button">Add coins</button>
+      </div>
+
+      <h3>Unlocks</h3>
+      <div class="admin-row">
+        <button class="btn" id="adminUnlockAll" type="button">Unlock all levels and critters</button>
+        <button class="btn" id="adminGiveAvery" type="button">Give Avery</button>
+        <button class="btn" id="adminTakeAvery" type="button">Remove Avery</button>
+      </div>
+
+      <h3>Current critter</h3>
+      <div class="admin-row">
+        <button class="btn" id="adminRefill" type="button">Refill hunger</button>
+        <button class="btn" id="adminBonus" type="button">Pay Avery bonus now</button>
+      </div>
+
+      <h3>Passcode</h3>
+      <div class="admin-row">
+        <label class="sr" for="adminNewPass">New passcode</label>
+        <input class="field" id="adminNewPass" type="password" autocomplete="off" placeholder="New passcode">
+        <button class="btn" id="adminMakeHash" type="button">Make new code line</button>
+      </div>
+      <label class="sr" for="adminHashOut">New passcode line</label>
+      <textarea class="field" id="adminHashOut" rows="3" readonly hidden></textarea>
+      <p class="admin-note" id="adminHashNote" hidden>Replace the ADMIN_HASH line in critter.html with this line, then upload the file again.</p>
+
+      <h3>Danger zone</h3>
+      <div class="admin-row">
+        <button class="btn" id="adminReset" type="button">Erase this browser's save</button>
+      </div>
+      <p class="admin-note">This panel only changes the game saved in this browser. It can't change other players' games.</p>
+    </div>
+  </div>
+</div>
+
+<div class="reveal" id="reveal" role="dialog" aria-modal="true" aria-label="Avery unlocked" hidden>
+  <div id="confetti"></div>
+  <div class="reveal-box">
+    <div class="scene reveal-scene">
+      <canvas id="revealCanvas" width="128" height="128" role="img" aria-label="Avery"></canvas>
+    </div>
+    <p id="revealText" aria-live="polite"></p>
+    <button class="btn" id="revealClose" type="button" hidden>Continue</button>
+  </div>
+</div>
+
+<script>
+  const MAX = 20;            // 10 shanks x 2 points
+  const TICK_MS = 3000;      // active critter loses 1 hunger point this often
+  const START_HUNGER = 14;
+  const SAVE_KEY = "feed-the-critter-v3";
+  const OLD_SAVE_KEY = "feed-the-critter-v2";
+  const INK = "#3a1620";
+
+  // ---------- tiny pixel sprites: food icons and hunger shanks ----------
+  const OUTLINE = "#1a0f08";
+  function drawSprite(cv, rows, colorOf) {
+    const w = rows[0].length, h = rows.length;
+    cv.width = w + 2;
+    cv.height = h + 2;
+    const g = cv.getContext("2d");
+    function filled(x, y) { return x >= 0 && y >= 0 && x < w && y < h && rows[y][x] !== "."; }
+    for (let y = -1; y <= h; y++) {
+      for (let x = -1; x <= w; x++) {
+        if (filled(x, y)) {
+          g.fillStyle = colorOf(rows[y][x], x, y);
+          g.fillRect(x + 1, y + 1, 1, 1);
+        } else if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) {
+          g.fillStyle = OUTLINE;
+          g.fillRect(x + 1, y + 1, 1, 1);
+        }
+      }
+    }
+  }
+
+  const SHANK = [
+    "..mmm....",
+    ".hmmmm...",
+    ".mmmmm...",
+    ".mmmmm...",
+    "..mmmm...",
+    "...mmb...",
+    "....bb...",
+    ".....bbb.",
+    ".....bbb."
+  ];
+  function shankColor(mode) {            // "full", "half" or "empty"
+    return function (ch, x) {
+      const on = mode === "full" || (mode === "half" && x < 4);
+      if (ch === "b") return on ? "#f4ecd8" : "#6b5a48";
+      if (ch === "h") return on ? "#f2b25c" : "#3a2a1e";
+      return on ? "#d9822b" : "#3a2a1e";
+    };
+  }
+
+  const FOOD_ICONS = {
+    "Apple": {
+      rows: [".....s....", "....sll...", "..rrrsrr..", ".rhrrrrrr.", "rrhrrrrrrr",
+             "rrrrrrrrrr", "rrrrrrrrdr", ".rrrrrrdr.", "..rrrrdr..", "...rr.rr.."],
+      pal: { s: "#6b4423", l: "#4caf50", r: "#d8342f", h: "#ff8a80", d: "#9c2020" }
+    },
+    "Bread": {
+      rows: ["..bbbbbb..", ".bbyybbbb.", "bbyyyybbbb", "bbbbbbbbbb", "byyyyyyyyb", "bbbbbbbbbb", ".bbbbbbbb."],
+      pal: { b: "#b9763a", y: "#f1d28a" }
+    },
+    "Golden Carrot": {
+      rows: [".......gg.", "......ggg.", ".....yyy..", "....yyhy..", "...yyyyy..",
+             "..yyyyy...", ".yyyyy....", "yyyyy.....", "yyy.......", "yy........"],
+      pal: { g: "#3f9e3a", y: "#f5c518", h: "#fff3a0" }
+    },
+    "Cooked Steak": {
+      rows: ["..cccccc..", ".cccddccc.", "ccdcccccdc", "cccccwwccc", "cccdccccdc", ".ccccccdc.", "..cccccc.."],
+      pal: { c: "#a8512c", d: "#6e2f17", w: "#f4ecd8" }
+    }
+  };
+
+  // rarity is just how much a critter boosts your coins
+  function tier(c) {
+    if (c.id === "avery") return "legendary";
+    if (c.mult >= 3) return "epic";
+    if (c.mult >= 2) return "rare";
+    if (c.mult > 1) return "uncommon";
+    return "common";
+  }
+
+  // coins earned = food.coins x level bonus x critter bonus
+  const FOODS = [
+    { name: "Apple", gain: 4, coins: 2 },
+    { name: "Bread", gain: 5, coins: 3 },
+    { name: "Golden Carrot", gain: 6, coins: 5 },
+    { name: "Cooked Steak", gain: 8, coins: 8 }
+  ];
+
+  // ---------- shortcuts for drawing critters ----------
+  const noop = function () {};
+  function seq() {   // draw several shapes one after another
+    const fs = Array.prototype.slice.call(arguments);
+    return function (p, c) { fs.forEach(function (f) { f(p, c); }); };
+  }
+  const shape = {
+    ears: function (kind, col) {
+      return function (p, c) {
+        const k = col || c.dark;
+        if (kind === "round") { p(2, 1, 2, 2, k); p(12, 1, 2, 2, k); }
+        else if (kind === "point") { p(2, 0, 2, 3, k); p(12, 0, 2, 3, k); }
+        else if (kind === "tall") { p(4, 0, 2, 3, k); p(10, 0, 2, 3, k); }
+        else if (kind === "floppy") { p(1, 2, 2, 5, k); p(13, 2, 2, 5, k); }
+      };
+    },
+    horns: function (col) { return function (p) { p(3, 0, 1, 2, col); p(12, 0, 1, 2, col); }; },
+    antennae: function (col) { return function (p) { p(5, 0, 1, 2, col); p(10, 0, 1, 2, col); p(4, 0, 1, 1, col); p(11, 0, 1, 1, col); }; },
+    wings: function (col) { return function (p) { p(0, 3, 3, 5, col); p(13, 3, 3, 5, col); }; },
+    crest: function (col) { return function (p) { p(6, 0, 4, 2, col); }; },
+    legs: function (col) { return function (p) { p(0, 6, 3, 1, col); p(13, 6, 3, 1, col); p(0, 9, 3, 1, col); p(13, 9, 3, 1, col); }; },
+    glow: function (col) { return function (p) { p(7, 3, 2, 1, col); }; },
+    cheeks: function (col) { return function (p) { p(3, 8, 2, 2, col); p(11, 8, 2, 2, col); }; },
+    stripes: function (col) { return function (p) { p(5, 2, 1, 3, col); p(8, 2, 1, 3, col); p(10, 2, 1, 3, col); }; },
+    dots: function (col) { return function (p) { p(4, 3, 1, 1, col); p(7, 2, 1, 1, col); p(11, 4, 1, 1, col); p(5, 9, 1, 1, col); p(10, 9, 1, 1, col); }; },
+    beak: function (col) { return function (p) { p(6, 8, 4, 2, col); }; }
+  };
+  // mob(id, name, price, coin bonus, head color, body color, snout color or null, behind-head art, on-head art)
+  function mob(id, label, price, mult, skin, dark, snout, back, front) {
+    return { id: id, label: label, price: price, mult: mult, skin: skin, dark: dark,
+             snout: snout, nostrils: !!snout, back: back || noop, front: front || noop };
+  }
+
+  // Each level has 4-5 critters. The first critter of a level is free once you unlock the level.
+  // Critter drawing: back() draws behind the head, front() draws on top of it.
+  const LEVELS = [
+    {
+      id: "meadow", label: "Meadow", price: 0, mult: 1,
+      theme: { dirt: "#5b4130", dirtDark: "#46301f", top: "#5fa83c", stage: "#46301f" },
+      mobs: [
+        { id: "piggy", label: "Piggy", price: 0, mult: 1,
+          skin: "#f4a6b8", dark: "#e58fa3", snout: "#e8808f", nostrils: true,
+          back: function (p, c) { p(2, 1, 2, 2, c.dark); p(12, 1, 2, 2, c.dark); },
+          front: function () {} },
+        { id: "blob", label: "Blob", price: 40, mult: 1.25,
+          skin: "#6cd24e", dark: "#4fae38", snout: null, nostrils: false,
+          back: function () {},
+          front: function (p) { p(4, 3, 2, 1, "#b5f5a0"); } },
+        { id: "chick", label: "Chick", price: 100, mult: 1.5,
+          skin: "#fff3c4", dark: "#f0dd8f", snout: null, nostrils: false,
+          back: function (p) { p(7, 0, 2, 2, "#e0393e"); },
+          front: function (p) { p(6, 8, 4, 2, "#f2a02b"); } },
+        { id: "fox", label: "Fox", price: 220, mult: 2,
+          skin: "#e8832a", dark: "#c96a1a", snout: "#fff6ea", nostrils: true,
+          back: function (p, c) { p(2, 0, 2, 3, c.dark); p(12, 0, 2, 3, c.dark); },
+          front: function (p) { p(3, 8, 2, 2, "#fff6ea"); p(11, 8, 2, 2, "#fff6ea"); } },
+        { id: "dragon", label: "Gold Dragon", price: 450, mult: 3,
+          skin: "#f2c230", dark: "#d99d12", snout: "#ffe27a", nostrils: true,
+          back: function (p) { p(3, 0, 1, 2, "#fff3d0"); p(12, 0, 1, 2, "#fff3d0"); p(7, 1, 2, 1, "#fff3d0"); },
+          front: function () {} }
+      ]
+    },
+    {
+      id: "swamp", label: "Swamp", price: 600, mult: 2,
+      theme: { dirt: "#3a4a35", dirtDark: "#2a3828", top: "#6b8f3a", stage: "#243d31" },
+      mobs: [
+        { id: "frog", label: "Frog", price: 0, mult: 1,
+          skin: "#58b947", dark: "#3f9433", snout: null, nostrils: false,
+          back: function (p, c) { p(3, 1, 3, 2, c.skin); p(10, 1, 3, 2, c.skin); },
+          front: function (p) { p(5, 9, 6, 1, "#b9ee9f"); } },
+        { id: "turtle", label: "Turtle", price: 150, mult: 1.5,
+          skin: "#7bb86f", dark: "#8c6a3c", snout: null, nostrils: false,
+          back: function (p, c) { p(2, 0, 12, 2, c.dark); p(4, 0, 2, 1, "#a98351"); p(10, 0, 2, 1, "#a98351"); },
+          front: function () {} },
+        { id: "shroomie", label: "Shroomie", price: 350, mult: 2,
+          skin: "#f0e6d6", dark: "#d6c8b4", snout: null, nostrils: false,
+          back: function (p) { p(1, 0, 14, 2, "#d83a34"); p(3, 0, 2, 1, "#fff"); p(7, 1, 2, 1, "#fff"); p(11, 0, 2, 1, "#fff"); },
+          front: function () {} },
+        { id: "ghoul", label: "Swamp Ghoul", price: 700, mult: 3,
+          skin: "#7a8f5a", dark: "#4d5c37", snout: null, nostrils: false,
+          back: function (p) { p(4, 1, 1, 1, "#2b3320"); p(7, 0, 2, 2, "#2b3320"); p(11, 1, 1, 1, "#2b3320"); },
+          front: function (p) { p(7, 3, 1, 2, "#4d5c37"); p(5, 9, 6, 1, "#4d5c37"); } }
+      ]
+    },
+    {
+      id: "snow", label: "Snow Peaks", price: 2000, mult: 4,
+      theme: { dirt: "#56687a", dirtDark: "#435463", top: "#e8f1f7", stage: "#8fb2cc" },
+      mobs: [
+        { id: "penguin", label: "Penguin", price: 0, mult: 1,
+          skin: "#2b3345", dark: "#1f2535", snout: null, nostrils: false,
+          back: function () {},
+          front: function (p) { p(6, 7, 4, 3, "#fff"); p(6, 8, 4, 2, "#f2a02b"); } },
+        { id: "polarbear", label: "Polar Bear", price: 500, mult: 1.5,
+          skin: "#e3e9ee", dark: "#c9d3da", snout: "#b8c4cc", nostrils: true,
+          back: function (p, c) { p(2, 1, 2, 2, c.dark); p(12, 1, 2, 2, c.dark); },
+          front: function () {} },
+        { id: "frostwolf", label: "Frost Wolf", price: 1100, mult: 2,
+          skin: "#9db4c9", dark: "#6f87a0", snout: "#e8f0f7", nostrils: true,
+          back: function (p, c) { p(2, 0, 2, 3, c.dark); p(12, 0, 2, 3, c.dark); },
+          front: function (p) { p(3, 8, 2, 2, "#e8f0f7"); p(11, 8, 2, 2, "#e8f0f7"); } },
+        { id: "yeti", label: "Yeti", price: 2200, mult: 3,
+          skin: "#bfe3f5", dark: "#8fc3dd", snout: "#e8f7ff", nostrils: true,
+          back: function (p, c) { p(2, 1, 2, 3, c.dark); p(12, 1, 2, 3, c.dark); p(5, 1, 6, 1, "#fff"); },
+          front: function () {} }
+      ]
+    },
+    {
+      id: "lava", label: "Lava Caverns", price: 6000, mult: 8,
+      theme: { dirt: "#4a2218", dirtDark: "#33160f", top: "#e0561f", stage: "#2a0e0a" },
+      mobs: [
+        { id: "magma", label: "Magma Blob", price: 0, mult: 1,
+          skin: "#e8541c", dark: "#b8380e", snout: null, nostrils: false,
+          back: function () {},
+          front: function (p) { p(4, 3, 2, 1, "#ffd27a"); p(9, 4, 2, 1, "#ffd27a"); } },
+        { id: "imp", label: "Ember Imp", price: 1500, mult: 1.5,
+          skin: "#d9402e", dark: "#a02c20", snout: null, nostrils: false,
+          back: function (p) { p(3, 0, 1, 2, "#2b0f0a"); p(12, 0, 1, 2, "#2b0f0a"); },
+          front: function (p) { p(7, 3, 2, 1, "#ffb347"); } },
+        { id: "hound", label: "Lava Hound", price: 3500, mult: 2,
+          skin: "#4a2b2b", dark: "#2f1a1a", snout: "#7a3a2a", nostrils: true,
+          back: function (p, c) { p(2, 1, 2, 3, c.dark); p(12, 1, 2, 3, c.dark); },
+          front: function (p) { p(4, 3, 1, 2, "#ff8a2a"); p(11, 3, 1, 2, "#ff8a2a"); } },
+        { id: "golem", label: "Obsidian Golem", price: 7000, mult: 3,
+          skin: "#2e2438", dark: "#1d1625", snout: "#4a3a5e", nostrils: true,
+          back: function (p, c) { p(1, 11, 2, 3, c.dark); p(13, 11, 2, 3, c.dark); },
+          front: function (p) { p(5, 3, 1, 1, "#a46bff"); p(10, 3, 1, 1, "#a46bff"); } }
+      ]
+    },
+    {
+      id: "sky", label: "Sky Realm", price: 20000, mult: 16,
+      theme: { dirt: "#2c2f5c", dirtDark: "#1f2246", top: "#b9c8ff", stage: "#151a38" },
+      mobs: [
+        { id: "cloud", label: "Cloud Puff", price: 0, mult: 1,
+          skin: "#f3f6ff", dark: "#dfe6f5", snout: null, nostrils: false,
+          back: function (p, c) { p(2, 1, 3, 2, c.skin); p(11, 1, 3, 2, c.skin); p(6, 0, 4, 2, c.skin); },
+          front: function () {} },
+        { id: "starbat", label: "Star Bat", price: 5000, mult: 1.5,
+          skin: "#6f5bd6", dark: "#4a3b9e", snout: null, nostrils: false,
+          back: function (p, c) { p(0, 3, 3, 5, c.dark); p(13, 3, 3, 5, c.dark); p(3, 0, 2, 2, c.dark); p(11, 0, 2, 2, c.dark); },
+          front: function (p) { p(7, 3, 2, 1, "#ffe27a"); } },
+        { id: "deer", label: "Aurora Deer", price: 10000, mult: 2,
+          skin: "#7fe0d0", dark: "#4fb8a8", snout: "#d4fff6", nostrils: true,
+          back: function (p) {
+            p(3, 0, 1, 2, "#ffe9a8"); p(2, 0, 1, 1, "#ffe9a8");
+            p(12, 0, 1, 2, "#ffe9a8"); p(13, 0, 1, 1, "#ffe9a8");
+          },
+          front: function () {} },
+        { id: "phoenix", label: "Sun Phoenix", price: 20000, mult: 3,
+          skin: "#ff9f2e", dark: "#e0561f", snout: null, nostrils: false,
+          back: function (p) { p(5, 0, 2, 2, "#ffd84a"); p(7, 0, 2, 2, "#ff5a3a"); p(9, 0, 2, 2, "#ffd84a"); },
+          front: function (p) { p(6, 8, 4, 2, "#ffd84a"); } }
+      ]
+    },
+    {
+      id: "desert", label: "Desert Dunes", price: 25000, mult: 32,
+      theme: { dirt: "#755a30", dirtDark: "#5a4524", top: "#e3c26a", stage: "#6b4a7a" },
+      mobs: [
+        mob("scarab", "Scarab", 0, 1, "#2f9aa8", "#1d6470", null, shape.antennae("#1d6470"), shape.glow("#f5c518")),
+        mob("camel", "Camel", 6000, 1.5, "#d9b27a", "#b88f55", "#ecd3a5", seq(shape.ears("round"), shape.crest("#b88f55"))),
+        mob("scorpion", "Scorpion", 14000, 2, "#c4502e", "#8a3220", null,
+          function (p, c) { p(0, 3, 3, 3, c.dark); p(13, 3, 3, 3, c.dark); p(7, 0, 2, 2, c.dark); p(7, 0, 2, 1, "#f5c518"); },
+          shape.stripes("#8a3220")),
+        mob("sphinx", "Sphinx Cat", 28000, 3, "#e6c25a", "#2a5fb8", null,
+          function (p) { p(1, 1, 14, 10, "#2a5fb8"); },
+          seq(function (p) { p(3, 2, 10, 1, "#f5c518"); }, shape.glow("#d8342f")))
+      ]
+    },
+    {
+      id: "jungle", label: "Jungle Canopy", price: 50000, mult: 64,
+      theme: { dirt: "#2f5a2a", dirtDark: "#234420", top: "#43b02a", stage: "#1f4a2e" },
+      mobs: [
+        mob("parrot", "Parrot", 0, 1, "#d8342f", "#2a7fd8", null, shape.crest("#f5c518"), shape.beak("#f2a02b")),
+        mob("monkey", "Monkey", 12500, 1.5, "#8a5a3a", "#6b4328", "#e6c9a0", shape.ears("round"),
+          function (p) { p(4, 4, 8, 4, "#e6c9a0"); }),
+        mob("jaguar", "Jaguar", 27500, 2, "#e0a030", "#b8791c", "#f6e2b0", shape.ears("round"),
+          function (p) {
+            p(3, 2, 1, 1, "#3a2410"); p(6, 3, 1, 1, "#3a2410"); p(9, 2, 1, 1, "#3a2410"); p(12, 3, 1, 1, "#3a2410");
+            p(5, 12, 1, 1, "#3a2410"); p(9, 13, 1, 1, "#3a2410");
+          }),
+        mob("leafdragon", "Leaf Dragon", 55000, 3, "#4cc24a", "#2e8a38", "#a6f08c",
+          seq(shape.horns("#c98a3a"), shape.crest("#2e8a38")), shape.glow("#ffe27a"))
+      ]
+    },
+    {
+      id: "reef", label: "Coral Reef", price: 100000, mult: 128,
+      theme: { dirt: "#2a5a7a", dirtDark: "#1d4560", top: "#ff8fb0", stage: "#1b6f9a" },
+      mobs: [
+        mob("clownfish", "Clownfish", 0, 1, "#ff8a2a", "#e86a10", null,
+          function (p) { p(1, 5, 2, 3, "#ff8a2a"); p(13, 5, 2, 3, "#ff8a2a"); },
+          function (p) { p(6, 2, 1, 7, "#fff"); p(10, 2, 1, 7, "#fff"); }),
+        mob("jellyfish", "Jellyfish", 25000, 1.5, "#ffb3e6", "#e68ad0", null,
+          function (p, c) { p(2, 0, 12, 3, c.skin); },
+          function (p) { p(5, 12, 1, 3, "#ffd6f2"); p(8, 12, 1, 3, "#ffd6f2"); p(10, 12, 1, 3, "#ffd6f2"); }),
+        mob("octopus", "Octopus", 55000, 2, "#a05cd8", "#7a3fb0", null,
+          function (p, c) { p(2, 1, 12, 3, c.skin); p(1, 11, 2, 4, c.dark); p(13, 11, 2, 4, c.dark); },
+          shape.dots("#d8b3ff")),
+        mob("seadragon", "Sea Dragon", 110000, 3, "#2ad0c0", "#1a8f9a", "#b3fff2",
+          seq(shape.wings("#1a8f9a"), shape.crest("#ffd84a")), shape.glow("#fff"))
+      ]
+    },
+    {
+      id: "crystal", label: "Crystal Caves", price: 200000, mult: 256,
+      theme: { dirt: "#4a3a6a", dirtDark: "#372a50", top: "#a98bff", stage: "#2a1f4a" },
+      mobs: [
+        mob("gembeetle", "Gem Beetle", 0, 1, "#6a5ac0", "#3a2f6e", null, shape.antennae("#a98bff"), shape.glow("#6ff0ff")),
+        mob("amethystbunny", "Amethyst Bunny", 50000, 1.5, "#d2b3ff", "#a98bff", "#f0e4ff", shape.ears("tall"), shape.glow("#ff7eb0")),
+        mob("prismspider", "Prism Spider", 110000, 2, "#6a6aa8", "#43437a", null, shape.legs("#43437a"),
+          function (p) { p(6, 3, 1, 1, "#ff4d4d"); p(9, 3, 1, 1, "#ff4d4d"); p(7, 2, 2, 1, "#6ff0ff"); }),
+        mob("crystalwyrm", "Crystal Wyrm", 220000, 3, "#6ff0ff", "#2aa5c8", "#d6ffff",
+          function (p) { p(3, 0, 2, 3, "#a98bff"); p(11, 0, 2, 3, "#a98bff"); p(7, 1, 2, 1, "#a98bff"); },
+          shape.glow("#fff"))
+      ]
+    },
+    {
+      id: "haunted", label: "Haunted Forest", price: 400000, mult: 512,
+      theme: { dirt: "#3a2f3f", dirtDark: "#2b2230", top: "#5d7a52", stage: "#2e2640" },
+      mobs: [
+        mob("ghost", "Ghost", 0, 1, "#e8f0ff", "#c7d4ee", null, function (p, c) { p(2, 1, 12, 12, c.skin); }),
+        mob("pumpkin", "Pumpkin Sprite", 100000, 1.5, "#ff8a1f", "#d96a0a", null,
+          function (p) { p(7, 0, 2, 2, "#5d7a52"); },
+          function (p) { p(6, 2, 1, 8, "#d96a0a"); p(9, 2, 1, 8, "#d96a0a"); }),
+        mob("shadowcat", "Shadow Cat", 220000, 2, "#5a5a72", "#3c3c52", "#7a7a92", shape.ears("point"),
+          function (p) { p(1, 8, 2, 1, "#c9c9d6"); p(13, 8, 2, 1, "#c9c9d6"); }),
+        mob("wraithowl", "Wraith Owl", 440000, 3, "#7a6ac8", "#4a3f8a", null,
+          seq(function (p, c) { p(3, 0, 2, 3, c.dark); p(11, 0, 2, 3, c.dark); }, shape.wings("#4a3f8a")),
+          seq(function (p) { p(3, 4, 4, 4, "#a79be8"); p(9, 4, 4, 4, "#a79be8"); }, shape.beak("#f5c518")))
+      ]
+    },
+    {
+      id: "candy", label: "Candy Kingdom", price: 800000, mult: 1024,
+      theme: { dirt: "#8e3f66", dirtDark: "#6f2f4f", top: "#ffc2dd", stage: "#6a2a55" },
+      mobs: [
+        mob("gumdrop", "Gumdrop", 0, 1, "#ff5f8a", "#d9406a", null, function (p) { p(5, 0, 6, 2, "#ffb3c8"); }, shape.dots("#fff")),
+        mob("gingerbread", "Gingerbread", 200000, 1.5, "#b9763a", "#9a5e28", null, shape.ears("round"),
+          seq(function (p) { p(3, 2, 10, 1, "#fff"); p(7, 12, 1, 1, "#ff5f8a"); p(7, 14, 1, 1, "#4cc24a"); }, shape.cheeks("#ff9fb0"))),
+        mob("cupcakecat", "Cupcake Cat", 440000, 2, "#fff0f5", "#d98a5a", "#ffb3c8", shape.ears("point"),
+          function (p) { p(3, 2, 10, 2, "#ff8fb0"); p(5, 1, 6, 1, "#ff8fb0"); p(7, 0, 2, 1, "#d8342f"); }),
+        mob("unicorn", "Sprinkle Unicorn", 880000, 3, "#ffffff", "#f0d6ff", "#ffd6f2",
+          seq(function (p) { p(1, 2, 2, 10, "#ff6bd6"); p(13, 2, 2, 10, "#6ec6ff"); p(7, 0, 2, 2, "#f5c518"); }, shape.ears("round", "#fff")),
+          function (p) { p(5, 3, 1, 1, "#ffd84a"); p(10, 3, 1, 1, "#6ec6ff"); p(8, 4, 1, 1, "#ff6bd6"); })
+      ]
+    },
+    {
+      id: "clockwork", label: "Clockwork City", price: 1600000, mult: 2048,
+      theme: { dirt: "#5a4a3a", dirtDark: "#463a2e", top: "#c98a3a", stage: "#3a3a44" },
+      mobs: [
+        mob("cogmouse", "Cog Mouse", 0, 1, "#b0b0b8", "#80808a", "#d8d8e0",
+          function (p) { p(1, 0, 3, 3, "#c98a3a"); p(12, 0, 3, 3, "#c98a3a"); p(2, 1, 1, 1, "#463a2e"); p(13, 1, 1, 1, "#463a2e"); },
+          function (p) { p(3, 3, 1, 1, "#c98a3a"); p(12, 3, 1, 1, "#c98a3a"); }),
+        mob("brassowl", "Brass Owl", 400000, 1.5, "#d9a441", "#a97a24", null,
+          function (p, c) { p(3, 0, 2, 3, c.dark); p(11, 0, 2, 3, c.dark); },
+          seq(function (p) { p(3, 4, 4, 4, "#f0cc7a"); p(9, 4, 4, 4, "#f0cc7a"); }, shape.beak("#8a8a92"))),
+        mob("steamhound", "Steam Hound", 880000, 2, "#6b7a8a", "#4a5663", "#a6b4c2",
+          seq(shape.ears("point"), function (p) { p(7, 1, 2, 2, "#c98a3a"); p(9, 0, 2, 1, "#e8eef5"); }),
+          function (p) { p(4, 3, 1, 1, "#c98a3a"); p(11, 3, 1, 1, "#c98a3a"); }),
+        mob("clockdragon", "Clockwork Dragon", 1760000, 3, "#c98a3a", "#8a5a1c", "#f0cc7a",
+          seq(shape.wings("#8a5a1c"), shape.horns("#e8eef5")), function (p) { p(7, 3, 2, 2, "#7fe8ff"); })
+      ]
+    },
+    {
+      id: "neon", label: "Neon Grid", price: 3200000, mult: 4096,
+      theme: { dirt: "#1f2a4a", dirtDark: "#161d36", top: "#19e6c8", stage: "#0f1530" },
+      mobs: [
+        mob("pixelbot", "Pixel Bot", 0, 1, "#8aa4d8", "#5a72a8", null, shape.antennae("#19e6c8"),
+          function (p) { p(3, 3, 10, 5, "#0f1530"); p(5, 8, 6, 1, "#19e6c8"); }),
+        mob("glitchcat", "Glitch Cat", 800000, 1.5, "#ff4de0", "#b000a0", "#ffa6f0",
+          seq(shape.ears("point"), function (p) { p(1, 6, 2, 1, "#19e6c8"); p(13, 9, 2, 1, "#19e6c8"); }),
+          function (p) { p(3, 3, 3, 1, "#19e6c8"); p(9, 7, 4, 1, "#ffe24d"); }),
+        mob("laserwolf", "Laser Wolf", 1760000, 2, "#4a5aa0", "#2f3a78", "#7a8ad8", shape.ears("point"),
+          function (p) { p(5, 2, 1, 3, "#19e6c8"); p(10, 2, 1, 3, "#19e6c8"); p(4, 12, 8, 1, "#19e6c8"); }),
+        mob("circuitdragon", "Circuit Dragon", 3520000, 3, "#19e6c8", "#0d9b88", "#a6fff0",
+          seq(shape.wings("#0d9b88"), shape.horns("#ffe24d")),
+          function (p) { p(4, 3, 3, 1, "#0f1530"); p(9, 3, 3, 1, "#0f1530"); p(7, 3, 1, 3, "#0f1530"); })
+      ]
+    },
+    {
+      id: "moon", label: "Moon Base", price: 6400000, mult: 8192,
+      theme: { dirt: "#4a4f5c", dirtDark: "#363a45", top: "#d9dde6", stage: "#1a1d28" },
+      mobs: [
+        mob("moonrabbit", "Moon Rabbit", 0, 1, "#e8ecf5", "#c4cade", "#ffffff", shape.ears("tall"),
+          function (p) { p(4, 3, 2, 1, "#c4cade"); p(10, 4, 1, 1, "#c4cade"); p(7, 2, 1, 1, "#c4cade"); }),
+        mob("cratercrab", "Crater Crab", 1600000, 1.5, "#d8774a", "#b0552c", null,
+          function (p) { p(0, 3, 3, 3, "#d8774a"); p(13, 3, 3, 3, "#d8774a"); p(4, 0, 1, 2, "#d8774a"); p(11, 0, 1, 2, "#d8774a"); }),
+        mob("cometcat", "Comet Cat", 3520000, 2, "#7fa6ff", "#5a7fd8", "#cfe0ff",
+          seq(shape.ears("point"), function (p) { p(13, 10, 3, 2, "#ffd84a"); p(14, 12, 2, 1, "#fff"); }), shape.glow("#fff")),
+        mob("alienlord", "Alien Overlord", 7040000, 3, "#5ae07a", "#2f9a4a", null,
+          seq(function (p) { p(2, 1, 12, 10, "#5ae07a"); }, shape.antennae("#ffe24d")),
+          function (p) { p(6, 2, 1, 2, "#2f9a4a"); p(9, 2, 1, 2, "#2f9a4a"); })
+      ]
+    },
+    {
+      id: "cosmos", label: "Cosmic Nebula", price: 12800000, mult: 16384,
+      theme: { dirt: "#2b1b4d", dirtDark: "#1d1238", top: "#ff6bd6", stage: "#0b0620" },
+      mobs: [
+        mob("stardust", "Stardust Sprite", 0, 1, "#ffe9a8", "#f5c518", null,
+          seq(shape.wings("#fff3d0"), function (p) { p(4, 0, 8, 1, "#fff3d0"); }),
+          function (p) { p(4, 3, 1, 1, "#fff"); p(11, 4, 1, 1, "#fff"); p(7, 2, 1, 1, "#ff6bd6"); }),
+        mob("planetpup", "Planet Pup", 3200000, 1.5, "#ff9f6b", "#d9703a", "#ffd6b3", shape.ears("floppy"),
+          function (p) { p(2, 12, 12, 1, "#ffe9a8"); }),
+        mob("nebulamoth", "Nebula Moth", 7040000, 2, "#b66cff", "#7a3fd8", null,
+          seq(function (p) { p(0, 2, 3, 7, "#ff6bd6"); p(13, 2, 3, 7, "#ff6bd6"); }, shape.antennae("#ffe9a8")),
+          shape.dots("#ffe9a8")),
+        mob("galaxydragon", "Galaxy Dragon", 14080000, 3, "#5a4ad8", "#33288a", "#8a7ae8",
+          seq(shape.wings("#ff6bd6"), shape.horns("#ffe9a8"), shape.crest("#33288a")),
+          seq(function (p) { p(4, 3, 1, 1, "#fff"); p(10, 3, 1, 1, "#fff"); p(7, 5, 1, 1, "#fff"); }, shape.glow("#6ef0ff")))
+      ]
+    }
+  ];
+
+  // Avery: a special critter that shows up in every level's list once you click the thank-you note
+  const AVERY = {
+    id: "avery", label: "Avery", price: 0, mult: 1,
+    skin: "#ffd9b3", dark: "#b45fe0", snout: null, nostrils: false,
+    back: function (p) { p(2, 2, 12, 11, "#6b3a1f"); },   // long hair behind head and shoulders
+    front: function (p) {
+      p(3, 2, 10, 2, "#6b3a1f"); p(3, 4, 1, 2, "#6b3a1f"); p(12, 4, 1, 2, "#6b3a1f"); // bangs and side strands
+      p(10, 1, 1, 2, "#ff5fa2"); p(12, 1, 1, 2, "#ff5fa2"); p(11, 1, 1, 2, "#ff9cc8"); // bow
+      p(4, 8, 1, 1, "#ff9fb0"); p(11, 8, 1, 1, "#ff9fb0");                              // blush
+      p(7, 12, 2, 2, "#f5c518");                                                        // star badge
+    }
+  };
+
+  // lookups
+  const MOBS = {}, LEVEL_BY_ID = {};
+  LEVELS.forEach(function (L) {
+    LEVEL_BY_ID[L.id] = L;
+    L.mobs.forEach(function (m) { m.levelId = L.id; MOBS[m.id] = m; });
+  });
+
+  MOBS[AVERY.id] = AVERY; // no levelId: Avery uses whichever level you are in
+
+  // ---------- page elements ----------
+  const canvas = document.getElementById("critter");
+  const ctx = canvas.getContext("2d");
+  const nameInput = document.getElementById("name");
+  const statusEl = document.getElementById("status");
+  const hungerEl = document.getElementById("hunger");
+  const coinsEl = document.getElementById("coins");
+  const coinCountEl = document.getElementById("coinCount");
+  const foodsEl = document.getElementById("foods");
+  const levelsEl = document.getElementById("levels");
+  const shopEl = document.getElementById("shop");
+  const shopTitleEl = document.getElementById("shopTitle");
+
+  // ---------- state & saving ----------
+  function freshState() {
+    return {
+      coins: 0, levelsOwned: ["meadow"], level: "meadow",
+      owned: ["piggy"], selected: "piggy", picked: {}, hunger: {}, names: {}, chests: {}
+    };
+  }
+  let state = freshState();
+  let eating = false;
+
+  function load() {
+    try {
+      let s = JSON.parse(localStorage.getItem(SAVE_KEY));
+      if (!s) {
+        const old = JSON.parse(localStorage.getItem(OLD_SAVE_KEY)); // carry over earlier progress
+        if (old && Array.isArray(old.owned)) s = old;
+      }
+      if (s && Array.isArray(s.owned)) state = Object.assign(freshState(), s);
+    } catch (e) { /* storage unavailable, start fresh */ }
+
+    state.hunger = state.hunger || {};
+    state.names = state.names || {};
+    state.picked = state.picked || {};
+    state.chests = state.chests || {};
+    if (!Array.isArray(state.levelsOwned) || state.levelsOwned.indexOf("meadow") === -1) {
+      state.levelsOwned = ["meadow"].concat(state.levelsOwned || []);
+    }
+    if (!state.averyReveal) state.owned = state.owned.filter(function (id) { return id !== "avery"; });
+    if (!MOBS[state.selected] || state.owned.indexOf(state.selected) === -1) state.selected = "piggy";
+    state.levelsOwned = state.levelsOwned.filter(function (id) { return LEVEL_BY_ID[id]; });
+    if (MOBS[state.selected].levelId) state.level = MOBS[state.selected].levelId;
+    if (!LEVEL_BY_ID[state.level] || state.levelsOwned.indexOf(state.level) === -1) state.level = "meadow";
+  }
+  function save() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function cur() { return MOBS[state.selected]; }
+  function levelOf(c) { return LEVEL_BY_ID[c.levelId || state.level]; }
+  function mobsFor(L) { return hasAvery() ? L.mobs.concat([AVERY]) : L.mobs; }
+  function getHunger(id) { return state.hunger[id] === undefined ? START_HUNGER : state.hunger[id]; }
+  function setHunger(id, v) { state.hunger[id] = v; }
+  function name() { return nameInput.value.trim() || cur().label; }
+  function fmt(n) { return n.toLocaleString(); }
+  function fmtShort(n) {
+    if (n >= 1e6) return (Math.round(n / 1e5) / 10) + "M";
+    if (n >= 1e4) return Math.round(n / 1e3) + "K";
+    return fmt(n);
+  }
+
+  function mood() {
+    const h = getHunger(state.selected);
+    if (h >= 14) return "happy";
+    if (h >= 7) return "okay";
+    if (h >= 1) return "hungry";
+    return "starving";
+  }
+
+  function moodText() {
+    const n = name(), m = mood();
+    if (m === "happy") return n + " is full and happy.";
+    if (m === "okay") return n + " is doing fine.";
+    if (m === "hungry") return n + " is getting hungry.";
+    return n + " is starving! Feed it something.";
+  }
+
+  // ---------- drawing ----------
+  function drawCritter(g, U, c, m, isEating) {
+    function p(x, y, w, h, color) { g.fillStyle = color; g.fillRect(x * U, y * U, w * U, h * U); }
+
+    g.clearRect(0, 0, 16 * U, 16 * U);
+    c.back(p, c);
+    p(4, 11, 8, 4, c.dark);          // body
+    p(4, 15, 2, 1, c.dark);          // feet
+    p(10, 15, 2, 1, c.dark);
+    p(3, 2, 10, 9, c.skin);          // head
+    if (c.snout) {
+      p(5, 8, 6, 3, c.snout);
+      if (c.nostrils) { p(6, 9, 1, 1, INK); p(9, 9, 1, 1, INK); }
+    }
+    c.front(p, c);
+
+    if (m === "starving") {
+      p(4, 6, 2, 1, INK);            // closed eyes
+      p(10, 6, 2, 1, INK);
+      p(4, 7, 1, 2, "#6ec6ff");      // tear
+    } else {
+      p(4, 5, 2, 2, "#fff");         // eyes
+      p(10, 5, 2, 2, "#fff");
+      p(5, 5, 1, 2, INK);            // pupils
+      p(10, 5, 1, 2, INK);
+      if (m === "hungry") {
+        p(4, 5, 2, 1, c.skin);       // heavy eyelids
+        p(10, 5, 2, 1, c.skin);
+      }
+    }
+
+    if (isEating) p(6, 10, 4, 1, INK);               // open mouth
+    else if (m === "happy") p(7, 10, 2, 1, INK);     // smile
+  }
+
+  function drawHunger() {
+    const h = getHunger(state.selected);
+    hungerEl.innerHTML = "";
+    for (let i = 0; i < 10; i++) {
+      const cv = document.createElement("canvas");
+      const points = h - i * 2;
+      cv.className = "shank";
+      drawSprite(cv, SHANK, shankColor(points >= 2 ? "full" : points === 1 ? "half" : "empty"));
+      hungerEl.appendChild(cv);
+    }
+    hungerEl.setAttribute("aria-label", "Hunger: " + h + " of " + MAX);
+  }
+
+  function render() {
+    drawCritter(ctx, 8, cur(), mood(), eating);
+    drawHunger();
+    updateFoodCoins();
+    coinCountEl.textContent = fmt(state.coins);
+    coinsEl.setAttribute("aria-label", fmt(state.coins) + " coins");
+  }
+
+  function applyTheme(L) {
+    const root = document.documentElement.style;
+    root.setProperty("--dirt", L.theme.dirt);
+    root.setProperty("--dirt-dark", L.theme.dirtDark);
+    root.setProperty("--grass", L.theme.top);
+    root.setProperty("--stage", L.theme.stage);
+  }
+
+  function say(text) { statusEl.textContent = text; }
+
+  function animate(cls) {
+    canvas.classList.remove("bounce", "shake");
+    void canvas.offsetWidth; // restart animation
+    canvas.classList.add(cls);
+  }
+
+  function popCoins() {
+    coinsEl.classList.remove("pop");
+    void coinsEl.offsetWidth;
+    coinsEl.classList.add("pop");
+  }
+
+  // ---------- feeding ----------
+  function feed(food) {
+    const c = cur();
+    const h = getHunger(c.id);
+    if (h >= MAX) {
+      say(name() + " is too full to eat the " + food.name + ".");
+      animate("shake");
+      return;
+    }
+    const earned = Math.round(food.coins * levelOf(c).mult * c.mult);
+    setHunger(c.id, Math.min(MAX, h + food.gain));
+    state.coins += earned;
+    eating = true;
+    animate("bounce");
+    popCoins();
+    say(name() + " ate the " + food.name + ". +" + fmt(earned) + " coins!");
+    save();
+    render();
+    refreshShops();
+    setTimeout(function () {
+      eating = false;
+      say(moodText());
+      render();
+    }, 700);
+  }
+
+  const foodRefs = [];
+  FOODS.forEach(function (f) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "slot";
+
+    const icon = document.createElement("canvas");
+    icon.className = "icon";
+    icon.setAttribute("aria-hidden", "true");
+    const art = FOOD_ICONS[f.name];
+    drawSprite(icon, art.rows, function (ch) { return art.pal[ch]; });
+
+    const nm = document.createElement("span");
+    nm.className = "slot-name";
+    nm.textContent = f.name;
+
+    const gain = document.createElement("span");
+    gain.className = "slot-coins";
+
+    b.append(icon, nm, gain);
+    b.addEventListener("click", function () { feed(f); });
+    foodsEl.appendChild(b);
+    foodRefs.push({ food: f, gain: gain });
+  });
+
+  // each food slot shows the coins it would earn for the critter you have out
+  function updateFoodCoins() {
+    const c = cur();
+    foodRefs.forEach(function (r) {
+      const earned = Math.round(r.food.coins * levelOf(c).mult * c.mult);
+      r.gain.innerHTML = '<span class="coin-icon sm"></span>+' + fmtShort(earned);
+      r.gain.title = "+" + fmt(earned) + " coins";
+    });
+  }
+
+  // ---------- levels ----------
+  const levelRefs = {};
+  LEVELS.forEach(function (L) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn level";
+    b.addEventListener("click", function () { onLevelClick(L); });
+    levelsEl.appendChild(b);
+    levelRefs[L.id] = b;
+  });
+
+  function updateLevels() {
+    LEVELS.forEach(function (L) {
+      const b = levelRefs[L.id];
+      const owned = state.levelsOwned.indexOf(L.id) !== -1;
+      const here = owned && state.level === L.id;
+      const sub = !owned
+        ? '<span class="coin-icon sm"></span>' + fmt(L.price) + " to unlock"
+        : (here ? "You are here" : "Visit");
+      b.innerHTML =
+        '<span class="swatch" style="background:linear-gradient(' + L.theme.top + " 0 40%, " + L.theme.dirt + ' 40% 100%)"></span>' +
+        '<span class="lv-text"><span class="lv-name">' + L.label + "</span><small>" + sub + "</small></span>" +
+        '<span class="badge" aria-label="coins times ' + fmt(L.mult) + '">x' + fmt(L.mult) + "</span>";
+      b.disabled = !owned && state.coins < L.price;
+      b.classList.toggle("here", here);
+      b.classList.toggle("go", !owned && state.coins >= L.price);
+      if (here) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    });
+  }
+
+  function onLevelClick(L) {
+    if (state.levelsOwned.indexOf(L.id) === -1) {
+      if (state.coins < L.price) return;
+      state.coins -= L.price;
+      state.levelsOwned.push(L.id);
+      const first = L.mobs[0];
+      if (state.owned.indexOf(first.id) === -1) state.owned.push(first.id);
+      visitLevel(L.id);
+      say("Unlocked " + L.label + "! You got " + first.label + ". " + moodText());
+      return;
+    }
+    if (state.level === L.id) return;
+    visitLevel(L.id);
+  }
+
+  function visitLevel(id) {
+    const L = LEVEL_BY_ID[id];
+    state.level = id;
+    buildShop();
+    const remembered = state.picked[id];
+    let pick = remembered && state.owned.indexOf(remembered) !== -1 ? remembered : null;
+    if (!pick) {
+      const firstOwned = L.mobs.filter(function (m) { return state.owned.indexOf(m.id) !== -1; })[0];
+      pick = firstOwned.id;
+    }
+    selectChar(pick);
+  }
+
+  // ---------- shop (critters of the current level) ----------
+  const shopRefs = {};
+
+  function buildShop() {
+    const L = LEVEL_BY_ID[state.level];
+    shopEl.innerHTML = "";
+    Object.keys(shopRefs).forEach(function (k) { delete shopRefs[k]; });
+    shopTitleEl.textContent = "Critters in " + L.label;
+
+    mobsFor(L).forEach(function (c) {
+      const t = tier(c);
+      const card = document.createElement("div");
+      card.className = "card tier-" + t;
+
+      const preview = document.createElement("canvas");
+      preview.className = "frame";
+      preview.width = 48;
+      preview.height = 48;
+      preview.setAttribute("role", "img");
+      preview.setAttribute("aria-label", c.label);
+      drawCritter(preview.getContext("2d"), 3, c, "happy", false);
+
+      const title = document.createElement("div");
+      title.className = "nm";
+      title.textContent = c.label;
+
+      const tierEl = document.createElement("small");
+      tierEl.textContent = t;
+
+      const info = document.createElement("small");
+      info.textContent = c.id === "avery"
+        ? "x" + fmt(L.mult) + " coins, +" + fmt(AVERY_BONUS) + " every 5 min"
+        : "Earns x" + fmt(c.mult * L.mult) + " coins";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn";
+      btn.addEventListener("click", function () { buyOrSelect(c); });
+
+      card.append(preview, title, tierEl, info, btn);
+      shopEl.appendChild(card);
+      shopRefs[c.id] = { card: card, btn: btn };
+    });
+    updateShop();
+  }
+
+  function updateShop() {
+    mobsFor(LEVEL_BY_ID[state.level]).forEach(function (c) {
+      const ref = shopRefs[c.id];
+      if (!ref) return;
+      const owned = state.owned.indexOf(c.id) !== -1;
+      ref.card.classList.toggle("locked", !owned);
+      ref.btn.classList.toggle("go", !owned && state.coins >= c.price);
+      ref.card.classList.toggle("selected", state.selected === c.id);
+      if (!owned) {
+        ref.btn.textContent = "Buy: " + fmt(c.price) + " coins";
+        ref.btn.disabled = state.coins < c.price;
+      } else if (state.selected === c.id) {
+        ref.btn.textContent = "Selected";
+        ref.btn.disabled = true;
+      } else {
+        ref.btn.textContent = "Select";
+        ref.btn.disabled = false;
+      }
+    });
+  }
+
+  function refreshShops() {
+    updateShop();
+    updateLevels();
+    updateBookButton();
+  }
+
+  function selectChar(id) {
+    const c = MOBS[id];
+    const lvl = c.levelId || state.level;
+    state.selected = id;
+    state.level = lvl;
+    state.picked[lvl] = id;
+    nameInput.value = state.names[id] || c.label;
+    eating = false;
+    applyTheme(levelOf(c));
+    say(moodText());
+    save();
+    render();
+    refreshShops();
+  }
+
+  function buyOrSelect(c) {
+    if (state.owned.indexOf(c.id) === -1) {
+      if (state.coins < c.price) return;
+      state.coins -= c.price;
+      state.owned.push(c.id);
+      selectChar(c.id);
+      say("Unlocked " + c.label + "! " + moodText());
+      return;
+    }
+    selectChar(c.id);
+  }
+
+  // ---------- critter book ----------
+  const bookEl = document.getElementById("book");
+  const bookBtn = document.getElementById("bookBtn");
+  const bookBody = document.getElementById("bookBody");
+  const bookCount = document.getElementById("bookCount");
+  const bookClose = document.getElementById("bookClose");
+  const TOTAL_MOBS = LEVELS.reduce(function (n, L) { return n + L.mobs.length; }, 0);
+
+  function collectedCount() {
+    return LEVELS.reduce(function (n, L) {
+      return n + L.mobs.filter(function (m) { return state.owned.indexOf(m.id) !== -1; }).length;
+    }, 0);
+  }
+
+  function updateBookButton() {
+    bookBtn.textContent = "Critter Book (" + collectedCount() + "/" + TOTAL_MOBS + ")";
+  }
+
+  function bookCard(c, owned) {
+    const card = document.createElement("div");
+    card.className = "book-card" + (owned ? " tier-" + tier(c) : " missing");
+
+    const cv = document.createElement("canvas");
+    cv.width = 48;
+    cv.height = 48;
+    cv.setAttribute("role", "img");
+    cv.setAttribute("aria-label", owned ? c.label : "Not collected yet");
+    const g = cv.getContext("2d");
+    drawCritter(g, 3, c, "happy", false);
+    if (!owned) {                                   // turn it into a dark silhouette
+      g.globalCompositeOperation = "source-atop";
+      g.fillStyle = "#1b130d";
+      g.fillRect(0, 0, 48, 48);
+      g.globalCompositeOperation = "source-over";
+    }
+
+    const label = document.createElement("div");
+    label.textContent = owned ? c.label : "???";
+    card.append(cv, label);
+    return card;
+  }
+
+  function openBook() {
+    bookBody.innerHTML = "";
+    bookCount.textContent = "Collected " + collectedCount() + " of " + TOTAL_MOBS + " critters" +
+      (hasAvery() ? " + 1 special." : ".");
+
+    LEVELS.forEach(function (L) {
+      const levelOwned = state.levelsOwned.indexOf(L.id) !== -1;
+      const h = document.createElement("h3");
+      h.textContent = L.label + (levelOwned ? "" : " (locked level)");
+      const grid = document.createElement("div");
+      grid.className = "book-grid";
+      L.mobs.forEach(function (m) {
+        grid.appendChild(bookCard(m, state.owned.indexOf(m.id) !== -1));
+      });
+      bookBody.append(h, grid);
+    });
+
+    if (hasAvery()) {                               // special critters only show once you have them
+      const h = document.createElement("h3");
+      h.textContent = "Special";
+      const grid = document.createElement("div");
+      grid.className = "book-grid";
+      grid.appendChild(bookCard(AVERY, true));
+      bookBody.append(h, grid);
+    }
+
+    bookEl.hidden = false;
+    bookClose.focus();
+  }
+
+  function closeBook() {
+    bookEl.hidden = true;
+    bookBtn.focus();
+  }
+
+  bookBtn.addEventListener("click", openBook);
+  bookClose.addEventListener("click", closeBook);
+  bookEl.addEventListener("click", function (e) { if (e.target === bookEl) closeBook(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !bookEl.hidden) closeBook();
+  });
+
+  // ---------- Avery bonus: +1,000 coins every 5 minutes ----------
+  const AVERY_BONUS = 1000;
+  const AVERY_PERIOD = 5 * 60 * 1000;
+  const bonusEl = document.getElementById("bonus");
+  let averyNext = 0;
+
+  function hasAvery() { return state.owned.indexOf("avery") !== -1; }
+
+  function updateBonus() {
+    if (!hasAvery()) { bonusEl.hidden = true; return; }
+    const left = Math.max(0, Math.ceil((averyNext - Date.now()) / 1000));
+    const m = Math.floor(left / 60), sec = left % 60;
+    bonusEl.hidden = false;
+    bonusEl.textContent = "Avery bonus: +" + fmt(AVERY_BONUS) + " coins in " + m + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+
+  function averyTick() {
+    if (hasAvery()) {
+      let n = 0;
+      while (Date.now() >= averyNext && n < 12) { averyNext += AVERY_PERIOD; n++; }
+      if (Date.now() >= averyNext) averyNext = Date.now() + AVERY_PERIOD; // long pause: don't pile up
+      if (n > 0) {
+        const total = AVERY_BONUS * n;
+        state.coins += total;
+        popCoins();
+        save();
+        render();
+        refreshShops();
+        say("Avery bonus! +" + fmt(total) + " coins.");
+      }
+    }
+    updateBonus();
+  }
+
+  // ---------- Avery unlock animation ----------
+  const revealEl = document.getElementById("reveal");
+  const revealCanvas = document.getElementById("revealCanvas");
+  const revealText = document.getElementById("revealText");
+  const revealClose = document.getElementById("revealClose");
+  const confettiEl = document.getElementById("confetti");
+  let revealing = false;
+
+  function giveAvery() {
+    state.owned.push("avery");
+    state.averyReveal = true;   // marks that Avery was unlocked by clicking the thank-you note
+    averyNext = Date.now() + AVERY_PERIOD;
+    buildShop();               // Avery now shows up in every level's critter list
+    selectChar("avery");
+    updateBonus();
+  }
+
+  function burstConfetti() {
+    const colors = ["#f5c518", "#ff7eb0", "#6fe3c1", "#6ec6ff", "#ffffff"];
+    confettiEl.innerHTML = "";
+    for (let i = 0; i < 48; i++) {
+      const bit = document.createElement("div");
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 120 + Math.random() * 260;
+      bit.className = "confetti-bit";
+      bit.style.background = colors[i % colors.length];
+      bit.style.setProperty("--dx", Math.round(Math.cos(angle) * dist) + "px");
+      bit.style.setProperty("--dy", Math.round(Math.sin(angle) * dist) + "px");
+      bit.style.setProperty("--rot", Math.round(Math.random() * 720) + "deg");
+      confettiEl.appendChild(bit);
+    }
+  }
+
+  function playAveryReveal() {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    revealing = true;
+    confettiEl.innerHTML = "";
+    revealClose.hidden = true;
+    revealText.textContent = "Something is coming...";
+    drawCritter(revealCanvas.getContext("2d"), 8, AVERY, "happy", false);
+    revealCanvas.className = "mystery";   // dark silhouette that wiggles
+    revealEl.hidden = false;
+
+    setTimeout(function () {
+      giveAvery();
+      revealCanvas.className = "flash";   // bright flash, then Avery appears
+      revealText.textContent = "You got Avery! +" + fmt(AVERY_BONUS) + " coins every 5 minutes.";
+      if (!calm) burstConfetti();
+      revealClose.hidden = false;
+      revealClose.focus();
+    }, calm ? 300 : 1800);
+  }
+
+  function closeReveal() {
+    revealEl.hidden = true;
+    revealing = false;
+    say("You got Avery! Avery is in every level now. Every 5 minutes you get +" + fmt(AVERY_BONUS) + " coins.");
+    document.getElementById("thanks").focus();
+  }
+
+  revealClose.addEventListener("click", closeReveal);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && revealing && !revealClose.hidden) closeReveal();
+  });
+
+  document.getElementById("thanks").addEventListener("click", function () {
+    if (revealing) return;
+    if (!hasAvery()) {
+      playAveryReveal();
+    } else {
+      selectChar("avery");
+      say("Avery is in every level's critter list.");
+    }
+  });
+
+  setInterval(averyTick, 1000);
+
+  // ---------- world map ----------
+  // A 2D top-down world: one patch of land per level, joined by roads. Locked levels sit under fog.
+  const MAP_TILE = 16, MAP_VW = 15, MAP_VH = 10;       // the screen shows 15 x 10 tiles
+  const MAP_COLS = 5, MAP_RW = 12, MAP_RH = 9, MAP_RD = 2;   // land is 12 x 9 tiles, roads are 2 wide
+  const MAP_ROWS = Math.ceil(LEVELS.length / MAP_COLS);
+  const MAP_W = MAP_COLS * MAP_RW + (MAP_COLS + 1) * MAP_RD;
+  const MAP_H = MAP_ROWS * MAP_RH + (MAP_ROWS + 1) * MAP_RD;
+  const CHEST_RESPAWN = 10 * 60 * 1000;
+  const ROAD = 255;
+
+  const MAP_STYLE = {
+    meadow:    { ground: "#6fb84a", alt: "#64ab42", deco: ["tree", "#2f8a2f", "#58b84a"] },
+    swamp:     { ground: "#456b4a", alt: "#3d6042", deco: ["tree", "#2c4a2a", "#4f7a3a"] },
+    snow:      { ground: "#dfeaf2", alt: "#d0dfea", deco: ["mound", "#ffffff", "#bcd2e2"] },
+    lava:      { ground: "#4a2a24", alt: "#3f231e", deco: ["rock", "#241210", "#ff8a2a"] },
+    sky:       { ground: "#8aa0e0", alt: "#7f96d8", deco: ["mound", "#ffffff", "#cfd8ff"] },
+    desert:    { ground: "#d9b873", alt: "#cfae68", deco: ["cactus", "#3f8a3a", "#6ab85a"] },
+    jungle:    { ground: "#2f7a38", alt: "#296f32", deco: ["tree", "#1a5524", "#43b02a"] },
+    reef:      { ground: "#2a8fb8", alt: "#2584ab", deco: ["spike", "#ff8fb0", "#ffd0e0"] },
+    crystal:   { ground: "#4a3a78", alt: "#42336c", deco: ["spike", "#a98bff", "#e0d4ff"] },
+    haunted:   { ground: "#3a3548", alt: "#322e40", deco: ["tree", "#241c2e", "#5d4a6a"] },
+    candy:     { ground: "#f2a6c8", alt: "#eb9bbf", deco: ["pillar", "#ff5f8a", "#ffffff"] },
+    clockwork: { ground: "#6a5a48", alt: "#5f5040", deco: ["pillar", "#c98a3a", "#7a5a2a"] },
+    neon:      { ground: "#141c3a", alt: "#101733", deco: ["pillar", "#19e6c8", "#0f1530"] },
+    moon:      { ground: "#8a8f9e", alt: "#7f8493", deco: ["rock", "#5a5f6e", "#b0b5c4"] },
+    cosmos:    { ground: "#1a1038", alt: "#150d2f", deco: ["spike", "#ff6bd6", "#ffe9a8"] }
+  };
+
+  const mapRegion = new Uint8Array(MAP_W * MAP_H).fill(ROAD);   // which level's land each tile is
+  const mapSolid = new Uint8Array(MAP_W * MAP_H);               // trees, rocks, and so on
+  const mapRects = [];
+  const mapChests = [];
+
+  function mapHash(x, y, i) {
+    let h = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(i + 1, 83492791)) >>> 0;
+    h ^= h >>> 13;
+    h = Math.imul(h, 1274126177) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+
+  (function buildWorld() {
+    LEVELS.forEach(function (L, i) {
+      const row = Math.floor(i / MAP_COLS), k = i % MAP_COLS;
+      const col = row % 2 === 0 ? k : MAP_COLS - 1 - k;            // the path snakes back and forth
+      const x0 = MAP_RD + col * (MAP_RW + MAP_RD), y0 = MAP_RD + row * (MAP_RH + MAP_RD);
+      mapRects.push({ x0: x0, y0: y0 });
+      const spots = [[2, 2], [MAP_RW - 3, 2], [2, MAP_RH - 3], [MAP_RW - 3, MAP_RH - 3]];
+      spots.forEach(function (sp, n) {
+        mapChests.push({ x: x0 + sp[0], y: y0 + sp[1], idx: i, key: L.id + ":" + n });
+      });
+      for (let y = y0; y < y0 + MAP_RH; y++) {
+        for (let x = x0; x < x0 + MAP_RW; x++) {
+          const at = y * MAP_W + x;
+          mapRegion[at] = i;
+          const edge = x === x0 || y === y0 || x === x0 + MAP_RW - 1 || y === y0 + MAP_RH - 1;
+          const lane = x === x0 + 5 || x === x0 + 6 || y === y0 + 4;   // always-clear walkways
+          const nearChest = spots.some(function (sp) {
+            return Math.abs(x - (x0 + sp[0])) <= 1 && Math.abs(y - (y0 + sp[1])) <= 1;
+          });
+          if (!edge && !lane && !nearChest && mapHash(x, y, i) % 100 < 12) mapSolid[at] = 1;
+        }
+      }
+    });
+  })();
+
+  const mapEl = document.getElementById("map");
+  const mapBtn = document.getElementById("mapBtn");
+  const mapCanvas = document.getElementById("mapCanvas");
+  const mapCtx = mapCanvas.getContext("2d");
+  mapCtx.scale(2, 2);                    // work in a 240 x 160 space; the canvas is drawn at 2x
+  mapCtx.imageSmoothingEnabled = false;
+  const mapRegionEl = document.getElementById("mapRegion");
+  const mapMsgEl = document.getElementById("mapMsg");
+  const mapGoBtn = document.getElementById("mapGo");
+  const mapSprite = document.createElement("canvas");
+  mapSprite.width = 16;
+  mapSprite.height = 16;
+  let mapOpen = false;
+  let mapPos = null;
+  let mapHeld = [];
+  let mapTimer = null;
+  let mapTicks = 0;
+
+  function levelUnlocked(i) { return state.levelsOwned.indexOf(LEVELS[i].id) !== -1; }
+  function regionAt(x, y) { return mapRegion[y * MAP_W + x]; }
+  function chestReady(ch) {
+    const t = state.chests[ch.key];
+    return !t || Date.now() - t >= CHEST_RESPAWN;
+  }
+  function canStand(x, y) {
+    if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false;
+    const idx = regionAt(x, y);
+    return idx === ROAD || (levelUnlocked(idx) && !mapSolid[y * MAP_W + x]);
+  }
+  function mapSpawn(levelId) {
+    const i = LEVELS.findIndex(function (L) { return L.id === levelId; });
+    return { x: mapRects[i].x0 + 5, y: mapRects[i].y0 + 4 };
+  }
+  function mapSay(text) { mapMsgEl.textContent = text; }
+
+  function drawDeco(g, kind, a, b, sx, sy) {
+    function r(x, y, w, h, c) { g.fillStyle = c; g.fillRect(sx + x, sy + y, w, h); }
+    if (kind === "tree") { r(7, 9, 2, 6, "#5a3a1c"); r(3, 2, 10, 8, a); r(5, 3, 3, 2, b); }
+    else if (kind === "rock") { r(2, 6, 12, 8, a); r(4, 4, 8, 3, a); r(5, 7, 4, 2, b); }
+    else if (kind === "spike") { r(6, 2, 4, 12, a); r(7, 0, 2, 3, a); r(7, 4, 1, 5, b); r(2, 8, 3, 6, a); r(11, 9, 3, 5, a); r(3, 9, 1, 3, b); }
+    else if (kind === "mound") { r(1, 9, 14, 5, a); r(3, 6, 10, 4, a); r(5, 4, 6, 3, a); r(6, 5, 3, 2, b); }
+    else if (kind === "pillar") { r(4, 1, 8, 2, a); r(5, 2, 6, 12, a); r(5, 5, 6, 1, b); r(5, 9, 6, 1, b); }
+    else if (kind === "cactus") { r(7, 2, 2, 12, a); r(3, 6, 4, 2, a); r(3, 4, 2, 4, a); r(9, 8, 4, 2, a); r(11, 6, 2, 4, a); r(7, 3, 1, 6, b); }
+  }
+
+  function drawChest(g, sx, sy, ready) {
+    function r(x, y, w, h, c) { g.fillStyle = c; g.fillRect(sx + x, sy + y, w, h); }
+    r(2, 5, 12, 9, "#14100d");
+    if (ready) {
+      r(3, 6, 10, 7, "#8a5a2a"); r(3, 5, 10, 3, "#b9763a"); r(7, 6, 2, 7, "#f5c518"); r(7, 8, 2, 2, "#14100d");
+    } else {
+      r(3, 4, 10, 2, "#6a4420"); r(3, 8, 10, 5, "#3a2a1e"); r(4, 9, 8, 3, "#14100d");
+    }
+  }
+
+  function drawMap() {
+    const g = mapCtx;
+    const camX = Math.max(0, Math.min(MAP_W - MAP_VW, mapPos.x - 7));
+    const camY = Math.max(0, Math.min(MAP_H - MAP_VH, mapPos.y - 4));
+    g.clearRect(0, 0, MAP_VW * MAP_TILE, MAP_VH * MAP_TILE);
+
+    for (let ty = 0; ty < MAP_VH; ty++) {
+      for (let tx = 0; tx < MAP_VW; tx++) {
+        const x = camX + tx, y = camY + ty, sx = tx * MAP_TILE, sy = ty * MAP_TILE;
+        const idx = regionAt(x, y);
+        const h = mapHash(x, y, 7);
+        if (idx === ROAD) {
+          g.fillStyle = (x + y) % 2 ? "#a88d62" : "#9d8458";
+          g.fillRect(sx, sy, 16, 16);
+          if (h % 6 === 0) { g.fillStyle = "#8a7350"; g.fillRect(sx + 4 + (h % 5), sy + 6, 3, 2); }
+        } else if (!levelUnlocked(idx)) {
+          g.fillStyle = "#0d0b14";
+          g.fillRect(sx, sy, 16, 16);
+          if (h % 5 === 0) { g.fillStyle = "#1d1830"; g.fillRect(sx + 4 + (h % 7), sy + 5 + (h % 5), 2, 2); }
+        } else {
+          const st = MAP_STYLE[LEVELS[idx].id];
+          g.fillStyle = (x + y) % 2 ? st.alt : st.ground;
+          g.fillRect(sx, sy, 16, 16);
+          if (h % 5 === 0) { g.fillStyle = "rgba(255,255,255,0.14)"; g.fillRect(sx + 3 + (h % 8), sy + 4 + (h % 6), 2, 2); }
+          if (mapSolid[y * MAP_W + x]) drawDeco(g, st.deco[0], st.deco[1], st.deco[2], sx, sy);
+        }
+      }
+    }
+
+    mapChests.forEach(function (ch) {
+      if (!levelUnlocked(ch.idx)) return;
+      const tx = ch.x - camX, ty = ch.y - camY;
+      if (tx < 0 || ty < 0 || tx >= MAP_VW || ty >= MAP_VH) return;
+      drawChest(g, tx * MAP_TILE, ty * MAP_TILE, chestReady(ch));
+    });
+
+    // name and padlock on each foggy land, centered on the part of it you can see
+    g.textAlign = "center";
+    g.font = "8px 'Pixelify Sans', 'Courier New', monospace";
+    LEVELS.forEach(function (L, i) {
+      if (levelUnlocked(i)) return;
+      const r = mapRects[i];
+      const vx0 = Math.max((r.x0 - camX) * MAP_TILE, 0), vx1 = Math.min((r.x0 + MAP_RW - camX) * MAP_TILE, 240);
+      const vy0 = Math.max((r.y0 - camY) * MAP_TILE, 0), vy1 = Math.min((r.y0 + MAP_RH - camY) * MAP_TILE, 160);
+      if (vx1 - vx0 < 24 || vy1 - vy0 < 24) return;
+      const cx = Math.round((vx0 + vx1) / 2), cy = Math.round((vy0 + vy1) / 2);
+      g.fillStyle = "#8a8a92";
+      g.fillRect(cx - 5, cy - 18, 10, 8);
+      g.fillRect(cx - 3, cy - 24, 6, 2);
+      g.fillRect(cx - 3, cy - 22, 2, 5);
+      g.fillRect(cx + 1, cy - 22, 2, 5);
+      g.fillStyle = "#0d0b14";
+      g.fillRect(cx - 1, cy - 15, 2, 3);
+      if (vx1 - vx0 >= 64) {
+        g.fillStyle = "#000";
+        g.fillText(L.label, cx + 0.5, cy - 1.5);
+        g.fillText(fmt(L.price) + " coins", cx + 0.5, cy + 8.5);
+        g.fillStyle = "#f6ecd6";
+        g.fillText(L.label, cx, cy - 2);
+        g.fillStyle = "#f5c518";
+        g.fillText(fmt(L.price) + " coins", cx, cy + 8);
+      }
+    });
+
+    g.drawImage(mapSprite, (mapPos.x - camX) * MAP_TILE, (mapPos.y - camY) * MAP_TILE);
+  }
+
+  function updateMapSprite() {
+    drawCritter(mapSprite.getContext("2d"), 1, cur(), "happy", false);
+  }
+
+  function mapArrived() {
+    const idx = regionAt(mapPos.x, mapPos.y);
+    if (idx === ROAD) {
+      mapRegionEl.textContent = "On the road";
+      mapGoBtn.disabled = true;
+      mapGoBtn.textContent = "Visit this level";
+      return;
+    }
+    const L = LEVELS[idx];
+    mapRegionEl.textContent = L.label + " (coins x" + fmt(L.mult) + ")";
+    mapGoBtn.disabled = L.id === state.level;
+    mapGoBtn.textContent = L.id === state.level ? "You are playing here" : "Visit this level";
+
+    for (let n = 0; n < mapChests.length; n++) {
+      const ch = mapChests[n];
+      if (ch.x === mapPos.x && ch.y === mapPos.y && chestReady(ch)) {
+        const reward = Math.round(20 * L.mult * cur().mult);
+        state.coins += reward;
+        state.chests[ch.key] = Date.now();
+        popCoins();
+        save();
+        render();
+        refreshShops();
+        mapSay("You found a chest! +" + fmt(reward) + " coins.");
+        break;
+      }
+    }
+  }
+
+  function mapMove(dx, dy) {
+    const nx = mapPos.x + dx, ny = mapPos.y + dy;
+    if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) return;
+    const idx = regionAt(nx, ny);
+    if (idx !== ROAD && !levelUnlocked(idx)) {
+      mapSay(LEVELS[idx].label + " is hidden in fog. Unlock it for " + fmt(LEVELS[idx].price) + " coins.");
+      return;
+    }
+    if (!canStand(nx, ny)) return;
+    mapPos = { x: nx, y: ny };
+    mapSay("");
+    mapArrived();
+    drawMap();
+  }
+
+  function mapGo() {
+    const idx = regionAt(mapPos.x, mapPos.y);
+    if (idx === ROAD || LEVELS[idx].id === state.level) return;
+    const L = LEVELS[idx];
+    closeMap();
+    visitLevel(L.id);
+    say("Welcome to " + L.label + "! " + moodText());
+  }
+
+  function openMap() {
+    updateMapSprite();
+    if (!mapPos || !canStand(mapPos.x, mapPos.y)) mapPos = mapSpawn(state.level);
+    mapOpen = true;
+    mapHeld = [];
+    mapEl.hidden = false;
+    mapSay("");
+    mapArrived();
+    drawMap();
+    mapTicks = 0;
+    mapTimer = setInterval(function () {
+      mapTicks++;
+      if (mapHeld.length) {
+        const d = mapHeld[mapHeld.length - 1];
+        mapMove(d.dx, d.dy);
+      } else if (mapTicks % 8 === 0) {
+        drawMap();                       // lets opened chests refill on screen
+      }
+    }, 130);
+    mapCanvas.focus();
+  }
+
+  function closeMap() {
+    mapOpen = false;
+    mapHeld = [];
+    clearInterval(mapTimer);
+    mapEl.hidden = true;
+    mapBtn.focus();
+  }
+
+  const MAP_KEYS = {
+    ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
+    ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0]
+  };
+
+  function holdStart(id, dx, dy) {
+    mapHeld = mapHeld.filter(function (h) { return h.id !== id; });
+    mapHeld.push({ id: id, dx: dx, dy: dy });
+    mapMove(dx, dy);
+  }
+  function holdEnd(id) { mapHeld = mapHeld.filter(function (h) { return h.id !== id; }); }
+
+  document.addEventListener("keydown", function (e) {
+    if (!mapOpen) return;
+    if (e.key === "Escape") { closeMap(); return; }
+    if (e.code === "KeyE") { mapGo(); return; }
+    const d = MAP_KEYS[e.code];
+    if (d) {
+      e.preventDefault();
+      if (!e.repeat) holdStart(e.code, d[0], d[1]);
+    }
+  });
+  document.addEventListener("keyup", function (e) { holdEnd(e.code); });
+  window.addEventListener("blur", function () { mapHeld = []; });
+
+  document.querySelectorAll("#dpad .btn").forEach(function (b) {
+    const id = "pad" + b.className;
+    b.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      holdStart(id, Number(b.dataset.dx), Number(b.dataset.dy));
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) {
+      b.addEventListener(ev, function () { holdEnd(id); });
+    });
+  });
+
+  mapBtn.addEventListener("click", openMap);
+  document.getElementById("mapClose").addEventListener("click", closeMap);
+  mapGoBtn.addEventListener("click", mapGo);
+  mapEl.addEventListener("click", function (e) { if (e.target === mapEl) closeMap(); });
+
+  // ---------- admin panel ----------
+  // Open it by tapping the title 5 times, or with Alt+Shift+A.
+  // The passcode is not in this file, only a scrambled version of it (a hash).
+  // To change it: open the panel, use "Make new code line", and paste the result over ADMIN_HASH.
+  const ADMIN_SALT = "feed-the-critter-admin-v1";
+  const ADMIN_HASH = "638e0190b4bba77cb7b3b43c1f4db4c3b7ba01c0b1329f4f9351a109ff5f4777";
+
+  const adminEl = document.getElementById("admin");
+  const adminLock = document.getElementById("adminLock");
+  const adminPanel = document.getElementById("adminPanel");
+  const adminPass = document.getElementById("adminPass");
+  const adminMsg = document.getElementById("adminMsg");
+  const adminStats = document.getElementById("adminStats");
+  const adminCoins = document.getElementById("adminCoins");
+  const adminHashOut = document.getElementById("adminHashOut");
+  const adminHashNote = document.getElementById("adminHashNote");
+  let adminUnlocked = false;
+  let adminFails = 0;
+  let adminLockUntil = 0;
+  let titleTaps = 0;
+  let titleTimer = null;
+
+  // Browsers only allow crypto.subtle on https pages (and some phone browsers block it on files),
+  // so this is a plain JavaScript copy of the same PBKDF2-SHA256 maths. Both give the same result.
+  const K256 = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  const SHA_W = new Uint32Array(64);
+
+  function shaInit() {
+    return new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  }
+
+  function shaCompress(H, blk) {
+    const W = SHA_W;
+    for (let i = 0; i < 16; i++) W[i] = blk[i];
+    for (let i = 16; i < 64; i++) {
+      const a = W[i - 15], b = W[i - 2];
+      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
+      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K256[i] + W[i]) | 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+  }
+
+  // keep hashing `bytes` from state H; prefixLen = bytes already hashed before this
+  function shaContinue(H, bytes, prefixLen) {
+    const padLen = Math.ceil((bytes.length + 9) / 64) * 64;
+    const buf = new Uint8Array(padLen);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const dv = new DataView(buf.buffer);
+    const bits = (prefixLen + bytes.length) * 8;
+    dv.setUint32(padLen - 8, Math.floor(bits / 4294967296));
+    dv.setUint32(padLen - 4, bits >>> 0);
+    const blk = new Uint32Array(16);
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i++) blk[i] = dv.getUint32(off + i * 4);
+      shaCompress(H, blk);
+    }
+    return H;
+  }
+
+  function shaBytes(H) {
+    const out = new Uint8Array(32);
+    const dv = new DataView(out.buffer);
+    for (let i = 0; i < 8; i++) dv.setUint32(i * 4, H[i]);
+    return out;
+  }
+
+  function pbkdf2Fallback(passBytes, saltBytes, iterations) {
+    let key = passBytes;
+    if (key.length > 64) key = shaBytes(shaContinue(shaInit(), key, 0));
+    const kb = new Uint8Array(64);
+    kb.set(key);
+    const kdv = new DataView(kb.buffer);
+    const ipad = new Uint32Array(16), opad = new Uint32Array(16);
+    for (let i = 0; i < 16; i++) {
+      const w = kdv.getUint32(i * 4);
+      ipad[i] = w ^ 0x36363636;
+      opad[i] = w ^ 0x5c5c5c5c;
+    }
+    const iState = shaInit(); shaCompress(iState, ipad);
+    const oState = shaInit(); shaCompress(oState, opad);
+
+    const msg = new Uint8Array(saltBytes.length + 4);
+    msg.set(saltBytes);
+    msg[msg.length - 1] = 1;
+    const inner = shaContinue(Uint32Array.from(iState), msg, 64);
+    let U = shaContinue(Uint32Array.from(oState), shaBytes(inner), 64);
+    const T = Uint32Array.from(U);
+
+    const blk = new Uint32Array(16);
+    const h1 = new Uint32Array(8), h2 = new Uint32Array(8);
+    for (let n = 1; n < iterations; n++) {
+      h1.set(iState);
+      blk.fill(0);
+      for (let i = 0; i < 8; i++) blk[i] = U[i];
+      blk[8] = 0x80000000; blk[15] = 768;
+      shaCompress(h1, blk);
+
+      h2.set(oState);
+      blk.fill(0);
+      for (let i = 0; i < 8; i++) blk[i] = h1[i];
+      blk[8] = 0x80000000; blk[15] = 768;
+      shaCompress(h2, blk);
+
+      U = h2;
+      for (let i = 0; i < 8; i++) T[i] ^= U[i];
+    }
+    return shaBytes(T);
+  }
+
+  async function hashPass(pass) {
+    // ignore capital letters, stray spaces, and the fancy dashes phone keyboards sometimes type
+    pass = pass.trim().toLowerCase().replace(/[\u2010-\u2015\u2212]/g, "-");
+    const enc = new TextEncoder();
+    let bytes;
+    if (window.crypto && crypto.subtle) {
+      const key = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveBits"]);
+      bytes = new Uint8Array(await crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt: enc.encode(ADMIN_SALT), iterations: 150000, hash: "SHA-256" }, key, 256));
+    } else {
+      bytes = pbkdf2Fallback(enc.encode(pass), enc.encode(ADMIN_SALT), 150000);
+    }
+    return Array.from(bytes).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+  }
+
+  function refreshAdmin() {
+    adminStats.textContent = "Coins: " + fmt(state.coins) +
+      ". Critters: " + collectedCount() + "/" + TOTAL_MOBS +
+      ". Levels: " + state.levelsOwned.length + "/" + LEVELS.length +
+      ". Avery: " + (hasAvery() ? "yes" : "no") + ".";
+  }
+
+  function showAdminScreen() {
+    adminLock.hidden = adminUnlocked;
+    adminPanel.hidden = !adminUnlocked;
+    if (adminUnlocked) {
+      refreshAdmin();
+    } else {
+      adminPass.value = "";
+      adminMsg.textContent = "";
+      adminPass.focus();
+    }
+  }
+
+  function openAdmin() {
+    adminUnlocked = false;
+    adminEl.hidden = false;
+    showAdminScreen();
+  }
+
+  function closeAdmin() {
+    adminUnlocked = false;            // closing always locks it again
+    adminEl.hidden = true;
+    adminHashOut.hidden = true;
+    adminHashNote.hidden = true;
+  }
+
+  // save and redraw everything after an admin change
+  function adminApply(message) {
+    buildShop();
+    save();
+    render();
+    refreshShops();
+    updateBonus();
+    refreshAdmin();
+    if (message) say(message);
+  }
+
+  adminLock.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const wait = adminLockUntil - Date.now();
+    if (wait > 0) {
+      adminMsg.textContent = "Wait " + Math.ceil(wait / 1000) + " seconds and try again.";
+      return;
+    }
+    adminMsg.textContent = "Checking...";
+    await new Promise(function (r) { setTimeout(r, 30); });   // let the message show first
+    const hash = await hashPass(adminPass.value);
+    adminMsg.textContent = "";
+    if (hash === ADMIN_HASH) {
+      adminUnlocked = true;
+      adminFails = 0;
+      showAdminScreen();
+    } else {
+      adminFails++;
+      adminLockUntil = Date.now() + Math.min(30, Math.pow(2, adminFails)) * 1000;
+      adminPass.value = "";
+      adminMsg.textContent = "Wrong passcode.";
+    }
+  });
+
+  document.getElementById("adminAddCoins").addEventListener("click", function () {
+    const n = Math.floor(Number(adminCoins.value));
+    if (!(n > 0) || n > 1e9) return;
+    state.coins += n;
+    popCoins();
+    adminApply("Admin added " + fmt(n) + " coins.");
+  });
+
+  document.getElementById("adminUnlockAll").addEventListener("click", function () {
+    LEVELS.forEach(function (L) {
+      if (state.levelsOwned.indexOf(L.id) === -1) state.levelsOwned.push(L.id);
+      L.mobs.forEach(function (m) { if (state.owned.indexOf(m.id) === -1) state.owned.push(m.id); });
+    });
+    adminApply("Admin unlocked every level and critter.");
+  });
+
+  document.getElementById("adminGiveAvery").addEventListener("click", function () {
+    if (hasAvery()) return;
+    state.owned.push("avery");
+    state.averyReveal = true;
+    averyNext = Date.now() + AVERY_PERIOD;
+    adminApply("Admin gave you Avery.");
+  });
+
+  document.getElementById("adminTakeAvery").addEventListener("click", function () {
+    if (!hasAvery()) return;
+    state.owned = state.owned.filter(function (id) { return id !== "avery"; });
+    state.averyReveal = false;
+    if (state.selected === "avery") visitLevel(state.level);   // pick another critter
+    adminApply("Admin removed Avery.");
+  });
+
+  document.getElementById("adminRefill").addEventListener("click", function () {
+    setHunger(state.selected, MAX);
+    adminApply(name() + " is full.");
+  });
+
+  document.getElementById("adminBonus").addEventListener("click", function () {
+    if (!hasAvery()) return;
+    state.coins += AVERY_BONUS;
+    popCoins();
+    adminApply("Admin paid the Avery bonus: +" + fmt(AVERY_BONUS) + " coins.");
+  });
+
+  document.getElementById("adminMakeHash").addEventListener("click", async function () {
+    const v = document.getElementById("adminNewPass").value;
+    adminHashOut.hidden = false;
+    adminHashNote.hidden = false;
+    if (v.length < 8) {
+      adminHashOut.value = "Use at least 8 characters.";
+      return;
+    }
+    adminHashOut.value = 'const ADMIN_HASH = "' + (await hashPass(v)) + '";';
+  });
+
+  document.getElementById("adminReset").addEventListener("click", function () {
+    document.getElementById("reset").click();   // asks you to confirm first
+    refreshAdmin();
+  });
+
+  document.getElementById("adminClose").addEventListener("click", closeAdmin);
+
+  document.getElementById("title").addEventListener("click", function () {
+    titleTaps++;
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(function () { titleTaps = 0; }, 2000);
+    if (titleTaps >= 5) { titleTaps = 0; openAdmin(); }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.altKey && e.shiftKey && e.code === "KeyA") { e.preventDefault(); openAdmin(); }
+    else if (e.key === "Escape" && !adminEl.hidden) closeAdmin();
+  });
+
+  // ---------- events & loop ----------
+  nameInput.addEventListener("input", function () {
+    state.names[state.selected] = nameInput.value;
+    save();
+    say(moodText());
+  });
+
+  document.getElementById("reset").addEventListener("click", function () {
+    if (!confirm("Erase all coins, levels, and unlocked critters?")) return;
+    state = freshState();
+    save();
+    visitLevel("meadow");
+    updateBonus();
+  });
+
+  setInterval(function () {
+    const id = state.selected;
+    const h = getHunger(id);
+    if (h > 0) {
+      setHunger(id, h - 1);
+      save();
+      if (!eating) say(moodText());
+      render();
+    }
+  }, TICK_MS);
+
+  load();
+  applyTheme(LEVEL_BY_ID[state.level]);
+  buildShop();
+  nameInput.value = state.names[state.selected] || cur().label;
+  say(moodText());
+  render();
+  updateLevels();
+  if (hasAvery()) averyNext = Date.now() + AVERY_PERIOD;
+  updateBonus();
+  updateBookButton();
+
+  // ---------- welcome animation (plays every time the page opens) ----------
+  (function welcome() {
+    const el = document.getElementById("welcome");
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // the title, one letter at a time
+    const title = document.getElementById("welcomeTitle");
+    "Feed the Critter".split("").forEach(function (ch, i) {
+      const sp = document.createElement("span");
+      sp.className = "welcome-letter" + (ch === " " ? " gap" : "");
+      sp.setAttribute("aria-hidden", "true");
+      sp.style.setProperty("--d", (0.9 + i * 0.06).toFixed(2) + "s");
+      sp.textContent = ch === " " ? "\u00a0" : ch;
+      title.appendChild(sp);
+    });
+
+    // a parade of your critters (filled up with the Meadow ones if you only have a few)
+    const picks = [];
+    state.owned.forEach(function (id) {
+      if (id !== "avery" && MOBS[id] && picks.length < 6) picks.push(MOBS[id]);
+    });
+    LEVELS[0].mobs.forEach(function (m) {
+      if (picks.length < 4 && picks.indexOf(m) === -1) picks.push(m);
+    });
+    const parade = document.getElementById("parade");
+    picks.forEach(function (c, i) {
+      const walker = document.createElement("div");
+      walker.className = "welcome-walker";
+      walker.style.animationDelay = (0.3 + i * 0.35).toFixed(2) + "s";
+      walker.style.animationDuration = (4.2 + (i % 3) * 0.4).toFixed(1) + "s";
+      const cv = document.createElement("canvas");
+      cv.className = "welcome-critter";
+      cv.width = 48;
+      cv.height = 48;
+      cv.style.animationDelay = (i * 0.12).toFixed(2) + "s";
+      drawCritter(cv.getContext("2d"), 3, c, "happy", false);
+      walker.appendChild(cv);
+      parade.appendChild(walker);
+    });
+
+    // close it after a few seconds, or as soon as someone taps or presses a key
+    let done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      document.removeEventListener("keydown", onKey, true);
+      el.classList.add("leaving");
+      setTimeout(function () { el.hidden = true; }, calm ? 0 : 450);
+    }
+    function onKey(e) {
+      e.stopImmediatePropagation();      // the key that skips the intro shouldn't also do something else
+      e.preventDefault();
+      finish();
+    }
+    const timer = setTimeout(finish, calm ? 3000 : 6800);
+    el.addEventListener("click", finish);
+    document.addEventListener("keydown", onKey, true);
+  })();
+</script>
+</body>
+</html>
